@@ -5,15 +5,19 @@ import 'package:html/parser.dart' as html_parser;
 /// covering Dengeki Bunko, Kadokawa, GA Bunko, MF Bunko J, etc.
 class LinovelibSource {
   LinovelibSource({Dio? dio})
-      : _dio = dio ??
+      : _hasCustomDio = dio != null,
+        _dio = dio ??
             Dio(BaseOptions(
               baseUrl: baseUrl,
-              connectTimeout: const Duration(seconds: 12),
-              receiveTimeout: const Duration(seconds: 15),
+              connectTimeout: const Duration(seconds: 10),
+              receiveTimeout: const Duration(seconds: 12),
               headers: const {
                 'User-Agent':
-                    'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
-                'Referer': 'https://www.linovelib.com/',
+                    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+                'Accept':
+                    'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+                'Referer': 'https://www.bilinovel.com/',
               },
               responseType: ResponseType.plain,
             ));
@@ -21,13 +25,51 @@ class LinovelibSource {
   static const String pluginId = 'linovelib';
   static const String sourceName = '哔哩轻小说';
   static const String baseUrl = 'https://www.linovelib.com';
+  static const List<String> mirrorHosts = [
+    'https://www.bilinovel.com',
+    'https://w.linovelib.com',
+    'https://www.linovelib.com',
+  ];
 
   static const int maxChapterPages = 30;
   static const Duration _exploreCacheTtl = Duration(minutes: 5);
 
+  final bool _hasCustomDio;
   final Dio _dio;
   List<Map<String, dynamic>>? _exploreCache;
   DateTime? _exploreCachedAt;
+
+  /// 在多个官方镜像站之间自动故障转移（www.linovelib.com 正文页高频超时，优先走 bilinovel.com / w.linovelib.com）。
+  Future<String> _fetchHtmlWithMirrors(
+    String path, {
+    bool preferMirrors = true,
+  }) async {
+    if (_hasCustomDio || path.startsWith('http://') || path.startsWith('https://')) {
+      final res = await _dio.get<String>(path);
+      return res.data ?? '';
+    }
+    final normalizedPath = path.startsWith('/') ? path : '/$path';
+    final hosts = preferMirrors
+        ? mirrorHosts
+        : const [baseUrl, 'https://www.bilinovel.com', 'https://w.linovelib.com'];
+    Object? lastError;
+    for (final host in hosts) {
+      try {
+        final res = await _dio.get<String>(
+          '$host$normalizedPath',
+          options: Options(headers: {'Referer': '$host/'}),
+        );
+        final body = res.data ?? '';
+        if (body.isNotEmpty && !_looksBlockedHtml(body)) {
+          return body;
+        }
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (lastError != null) throw lastError;
+    return '';
+  }
 
   Future<dynamic> call(String method, List<dynamic> args) async {
     switch (method) {
@@ -243,8 +285,8 @@ class LinovelibSource {
 
   Future<Map<String, dynamic>> getDetail(String mediaId) async {
     final id = mediaId.trim();
-    final res = await _dio.get<String>('/novel/$id.html');
-    final doc = html_parser.parse(res.data ?? '');
+    final html = await _fetchHtmlWithMirrors('/novel/$id.html');
+    final doc = html_parser.parse(html);
 
     final title = doc.querySelector('h1.book-name')?.text.trim() ??
         doc.querySelector('meta[property="og:title"]')?.attributes['content']?.trim() ??
@@ -282,8 +324,8 @@ class LinovelibSource {
 
   Future<List<Map<String, dynamic>>> getChapters(String mediaId) async {
     final id = mediaId.trim();
-    final res = await _dio.get<String>('/novel/$id/catalog');
-    final doc = html_parser.parse(res.data ?? '');
+    final html = await _fetchHtmlWithMirrors('/novel/$id/catalog');
+    final doc = html_parser.parse(html);
     final chapters = <Map<String, dynamic>>[];
     final seen = <String>{};
     final pattern = RegExp('/novel/$id/(\\d+)\\.html');
@@ -315,7 +357,11 @@ class LinovelibSource {
 
   static List<String> _extractParagraphs(String html) {
     final doc = html_parser.parse(html);
-    final container = doc.querySelector('#TextContent') ?? doc.querySelector('.TextContent');
+    final container = doc.querySelector('#TextContent') ??
+        doc.querySelector('.TextContent') ??
+        doc.querySelector('#acontent') ??
+        doc.querySelector('.acontent') ??
+        doc.querySelector('#acontentz');
     if (container == null) return const [];
     final paragraphs = <String>[];
 
@@ -369,8 +415,7 @@ class LinovelibSource {
 
     for (var page = 0; page < maxChapterPages && nextPath != null; page++) {
       if (!visited.add(nextPath)) break;
-      final res = await _dio.get<String>(nextPath);
-      final html = res.data ?? '';
+      final html = await _fetchHtmlWithMirrors(nextPath, preferMirrors: true);
       final paras = _extractParagraphs(html);
       if (page == 0 && paras.isEmpty) {
         throw StateError('未找到小说正文区域（可能触发站点验证）');

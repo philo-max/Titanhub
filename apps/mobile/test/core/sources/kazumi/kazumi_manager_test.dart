@@ -102,7 +102,7 @@ void main() {
       }
       final catalog = await manager().fetchCatalog();
       expect(catalog.isSnapshot, isTrue);
-      expect(catalog.entries.length, 18);
+      expect(catalog.entries.length, 22);
       expect(catalog.warnings.single, contains('内置快照'));
     });
 
@@ -268,13 +268,13 @@ void main() {
     test('首次启动离线安装全部快照规则，之后不再重复', () async {
       final m = manager();
       final report = await m.seedFromSnapshotIfFirstRun();
-      expect(report!.count(KazumiInstallStatus.installed), 18);
+      expect(report!.count(KazumiInstallStatus.installed), 22);
       expect(net.requested, isEmpty);
-      expect((await m.loadInstalled()).rules.length, 18);
+      expect((await m.loadInstalled()).rules.length, 22);
       expect((await m.loadInstalled()).rules.first.meta.origin, kazumiSnapshotOrigin);
       await m.uninstall('kazumi-age');
       expect(await m.seedFromSnapshotIfFirstRun(), isNull);
-      expect((await m.loadInstalled()).rules.length, 17);
+      expect((await m.loadInstalled()).rules.length, 21);
     });
 
     test('在线目录不可用时安装自动落到快照规则', () async {
@@ -283,7 +283,7 @@ void main() {
       }
       final report = await manager(reserved: {'kazumi-7sefun'}).installAllFromCatalog();
       expect(report.catalogOrigin, kazumiSnapshotOrigin);
-      expect(report.count(KazumiInstallStatus.installed), 17);
+      expect(report.count(KazumiInstallStatus.installed), 21);
       expect(report.count(KazumiInstallStatus.skipped), 1);
     });
 
