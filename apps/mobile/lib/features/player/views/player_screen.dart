@@ -95,6 +95,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
   bool _handingOffFullscreen = false;
   late final VideoRendererMode _rendererMode;
   bool _rendererFallbackStarted = false;
+  bool _hwdecSoftwareFallbackApplied = false;
 
   // Danmakus overlay
   final List<_ActiveDanmaku> _activeDanmakus = [];
@@ -129,10 +130,26 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
       configuration: videoControllerConfigurationFor(_rendererMode),
     );
     // GPU 上下文建不起来时 mpv 只会写 error 日志、不会抛 player.error，
-    // 画面黑但时间轴照走——必须从日志里抓。
+    // 画面黑但时间轴照走——必须从日志里抓；同时监听硬解器失败并自动降级到软解。
     _logSub = _player.stream.log.listen((log) {
-      if (_rendererMode != VideoRendererMode.gpu) return;
-      if (isGpuContextFailureLog(prefix: log.prefix, text: log.text)) _fallbackToMediaCodec();
+      if (_rendererMode == VideoRendererMode.gpu &&
+          isGpuContextFailureLog(prefix: log.prefix, text: log.text)) {
+        _fallbackToMediaCodec();
+        return;
+      }
+      if (!_hwdecSoftwareFallbackApplied &&
+          isHardwareDecoderFailureLog(prefix: log.prefix, text: log.text)) {
+        _hwdecSoftwareFallbackApplied = true;
+        final platform = _player.platform;
+        if (platform is NativePlayer) {
+          unawaited(
+            platform
+                .setProperty('hwdec', 'no')
+                .timeout(_networkTimeoutSetupLimit)
+                .catchError((_) {}),
+          );
+        }
+      }
     });
     _restoreSavedPosition();
     if (widget.startFullscreen) {
@@ -444,7 +461,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> with WidgetsBinding
       await platform
           .setProperty(_networkTimeoutProperty, _networkTimeoutSeconds)
           .timeout(_networkTimeoutSetupLimit);
-      await applyMpvNetworkProperties(platform.setProperty);
+      await applyMpvTuningProperties(platform.setProperty);
     }
     if (_disposed || generation != _openGeneration) return;
     await _player.open(media, play: play);

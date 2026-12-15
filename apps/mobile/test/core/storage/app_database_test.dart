@@ -156,6 +156,58 @@ void main() {
     expect(latest?.mediaId, 'new');
   });
 
+  test('getRecentTracking 按最近观看倒序返回且支持按媒体类型过滤', () async {
+    const a1 = MediaIdentity(pluginId: 'p1', mediaType: 'anime', mediaId: 'a1');
+    const m1 = MediaIdentity(pluginId: 'p1', mediaType: 'manga', mediaId: 'm1');
+    const a2 = MediaIdentity(pluginId: 'p1', mediaType: 'anime', mediaId: 'a2');
+
+    await db.saveTracking(LocalTrackingCompanion(
+      id: Value(a1.key),
+      pluginId: Value(a1.pluginId),
+      mediaType: Value(a1.mediaType),
+      mediaId: Value(a1.mediaId),
+      chapterNo: const Value(1),
+      updatedAt: Value(DateTime(2026, 1, 1)),
+    ));
+    await db.saveTracking(LocalTrackingCompanion(
+      id: Value(m1.key),
+      pluginId: Value(m1.pluginId),
+      mediaType: Value(m1.mediaType),
+      mediaId: Value(m1.mediaId),
+      chapterNo: const Value(2),
+      updatedAt: Value(DateTime(2026, 3, 1)),
+    ));
+    await db.saveTracking(LocalTrackingCompanion(
+      id: Value(a2.key),
+      pluginId: Value(a2.pluginId),
+      mediaType: Value(a2.mediaType),
+      mediaId: Value(a2.mediaId),
+      chapterNo: const Value(3),
+      updatedAt: Value(DateTime(2026, 5, 1)),
+    ));
+
+    final allRecent = await db.getRecentTracking(limit: 2);
+    expect(allRecent.map((e) => e.mediaId).toList(), ['a2', 'm1']);
+
+    final animeOnly = await db.getRecentTracking(mediaType: 'anime');
+    expect(animeOnly.map((e) => e.mediaId).toList(), ['a2', 'a1']);
+  });
+
+  test('schema v4 创建性能索引用于继续观看与收藏查询', () async {
+    final rows = await db
+        .customSelect("SELECT name FROM sqlite_master WHERE type = 'index'")
+        .get();
+    final names = rows.map((r) => r.read<String>('name')).toSet();
+    expect(
+      names,
+      containsAll([
+        'idx_local_tracking_updated_at',
+        'idx_local_tracking_type_updated',
+        'idx_local_favorites_created_at',
+      ]),
+    );
+  });
+
   group('媒体类型解析', () {
     test('优先使用来源声明的类型', () {
       expect(resolveMediaType(types: ['manga'], mediaId: 'anime-1'), 'manga');

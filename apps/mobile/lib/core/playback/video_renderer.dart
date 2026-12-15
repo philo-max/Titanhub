@@ -50,3 +50,20 @@ bool isGpuContextFailureLog({required String prefix, required String text}) {
   if (!prefix.startsWith('vo')) return false;
   return _gpuContextFailureMarkers.any(text.contains);
 }
+
+/// 识别硬解器（MediaCodec / HEVC Profile 8 / Dolby Vision 等）初始化失败，
+/// 便于播放器降级到软解而不是直接黑屏。
+const List<String> _hwdecFailureMarkers = [
+  'Failed to initialize hardware decoder',
+  'Cannot load libmediacodec',
+  'Hardware decoding failed',
+  'Unsupported mime video/dolby-vision',
+  'Unrecognized profile 8 for video/hevc',
+];
+
+bool isHardwareDecoderFailureLog({required String prefix, required String text}) {
+  if (prefix != 'vd' && prefix != 'ffmpeg' && !prefix.startsWith('vo')) {
+    return false;
+  }
+  return _hwdecFailureMarkers.any(text.contains);
+}

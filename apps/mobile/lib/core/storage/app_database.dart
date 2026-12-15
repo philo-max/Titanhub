@@ -50,13 +50,14 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) async {
           await m.createAll();
           await _createSyncTables();
+          await _createPerformanceIndexes();
         },
         onUpgrade: (m, from, to) async {
           if (from < 2) {
@@ -72,8 +73,30 @@ class AppDatabase extends _$AppDatabase {
             await m.alterTable(TableMigration(localFavorites));
           }
           if (from < 3) await _createSyncTables();
+          if (from < 4) await _createPerformanceIndexes();
+        },
+        beforeOpen: (details) async {
+          await customStatement('PRAGMA foreign_keys = ON');
+          await customStatement('PRAGMA busy_timeout = 5000');
+          await customStatement('PRAGMA temp_store = MEMORY');
+          await customStatement('PRAGMA cache_size = -8000');
         },
       );
+
+  Future<void> _createPerformanceIndexes() async {
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_local_tracking_updated_at '
+      'ON local_tracking(updated_at DESC)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_local_tracking_type_updated '
+      'ON local_tracking(media_type, updated_at DESC)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_local_favorites_created_at '
+      'ON local_favorites(created_at DESC)',
+    );
+  }
 
   Future<List<LocalTrackingData>> getAllTracking() => select(localTracking).get();
 
@@ -91,6 +114,18 @@ class AppDatabase extends _$AppDatabase {
           ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
           ..limit(1))
         .getSingleOrNull();
+  }
+
+  /// 按最近观看时间倒序返回「继续观看」列表（利用 idx_local_tracking_updated_at）。
+  Future<List<LocalTrackingData>> getRecentTracking({int limit = 20, String? mediaType}) {
+    final query = select(localTracking);
+    if (mediaType != null && mediaType.isNotEmpty) {
+      query.where((t) => t.mediaType.equals(mediaType));
+    }
+    query
+      ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
+      ..limit(limit);
+    return query.get();
   }
 
   Stream<LocalTrackingData?> watchTracking(MediaIdentity identity) {
@@ -191,6 +226,16 @@ LazyDatabase _openConnection() {
   return LazyDatabase(() async {
     final dbFolder = await getApplicationDocumentsDirectory();
     final file = File(p.join(dbFolder.path, 'titanhub.sqlite'));
-    return NativeDatabase.createInBackground(file);
+    return NativeDatabase.createInBackground(
+      file,
+      setup: (db) {
+        db.execute('PRAGMA journal_mode = WAL;');
+        db.execute('PRAGMA synchronous = NORMAL;');
+        db.execute('PRAGMA busy_timeout = 5000;');
+        db.execute('PRAGMA temp_store = MEMORY;');
+        db.execute('PRAGMA cache_size = -8000;');
+        db.execute('PRAGMA foreign_keys = ON;');
+      },
+    );
   });
 }
