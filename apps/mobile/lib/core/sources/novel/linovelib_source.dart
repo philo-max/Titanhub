@@ -31,8 +31,10 @@ class LinovelibSource {
 
   Future<dynamic> call(String method, List<dynamic> args) async {
     switch (method) {
-      case 'explore':
-        return explore();
+      case 'explore': {
+        final page = args.length >= 2 ? (int.tryParse('${args[1]}') ?? 1) : 1;
+        return explore(page: page);
+      }
       case 'search':
         return search(args.isEmpty ? '' : '${args.first}');
       case 'getDetail':
@@ -119,7 +121,34 @@ class LinovelibSource {
     return out;
   }
 
-  Future<List<Map<String, dynamic>>> explore({bool forceRefresh = false}) async {
+  Future<List<Map<String, dynamic>>> explore({
+    bool forceRefresh = false,
+    int page = 1,
+  }) async {
+    final safePage = page < 1 ? 1 : page;
+    if (safePage > 1) {
+      const rankPaths = [
+        '/top/allvisit',
+        '/top/monthvisit',
+        '/top/lastupdate',
+        '/top/goodnum',
+      ];
+      final path = '${rankPaths[(safePage - 2) % rankPaths.length]}/$safePage.html';
+      try {
+        final res = await _dio.get<String>(path);
+        final body = res.data ?? '';
+        if (!_looksBlockedHtml(body)) {
+          final items = parseListHtml(body);
+          if (items.isNotEmpty) return items;
+        }
+      } catch (_) {}
+      // 若榜单页被限流，则基于缓存目录做确定性轮换偏移，确保「换一批」能看到不同作品
+      final base = await explore(forceRefresh: forceRefresh, page: 1);
+      if (base.length <= 1) return base;
+      final shift = ((safePage - 1) * 9) % base.length;
+      return [...base.sublist(shift), ...base.sublist(0, shift)];
+    }
+
     final cached = _exploreCache;
     final cachedAt = _exploreCachedAt;
     if (!forceRefresh &&

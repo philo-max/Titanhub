@@ -139,8 +139,8 @@ class LocalPluginRunner {
       final info = await venera.info();
       return info.exploreTitles;
     }
-    if (pluginId == 'bangumi') return const ['每日放送'];
-    if (pluginId == 'mangadex') return const ['人气推荐'];
+    if (pluginId == 'bangumi') return const ['热门榜', '高分榜', '新作榜', '国创榜', '完结神作', '每日新番'];
+    if (pluginId == 'mangadex') return const ['人气推荐', '最新更新', '高分佳作', '中文汉化'];
     return const [];
   }
 

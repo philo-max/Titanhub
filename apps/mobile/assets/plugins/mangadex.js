@@ -173,17 +173,34 @@ const plugin = {
     return list.map((item) => toListItem(item));
   },
 
-  async explore(type) {
-    if (type !== 'manga') return [];
-    const params = buildQuery({
-      limit: 12,
-      'order[followedCount]': 'desc',
+  async explore(tabOrType, pageArg) {
+    const key = String(tabOrType || 'manga').trim();
+    const page = Math.max(1, parseInt(pageArg, 10) || 1);
+    const offset = (page - 1) * 24;
+    const queryObj = {
+      limit: 24,
+      offset: offset,
       'includes[]': 'cover_art',
       'contentRating[]': CONTENT_RATINGS,
-    });
+    };
+    let badge = '人气推荐';
+    if (key === '最新更新') {
+      queryObj['order[latestUploadedChapter]'] = 'desc';
+      badge = '最新更新';
+    } else if (key === '高分佳作') {
+      queryObj['order[rating]'] = 'desc';
+      badge = '高分佳作';
+    } else if (key === '中文汉化') {
+      queryObj['availableTranslatedLanguage[]'] = ['zh', 'zh-hk'];
+      queryObj['order[followedCount]'] = 'desc';
+      badge = '中文汉化';
+    } else {
+      queryObj['order[followedCount]'] = 'desc';
+    }
+    const params = buildQuery(queryObj);
     const data = await requestJson(API + '/manga?' + params);
     const list = (data && data.data) || [];
-    return list.map((item) => toListItem(item, '人气推荐'));
+    return list.map((item) => toListItem(item, badge));
   },
 
   async getDetail(mediaId) {

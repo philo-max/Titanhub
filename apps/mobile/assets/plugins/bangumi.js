@@ -74,11 +74,21 @@ const plugin = {
     }));
   },
 
-  async explore(tabOrType) {
+  async explore(tabOrType, pageArg) {
     const key = String(tabOrType || '').trim();
-    if (key === '电击文库' || key === '轻小说榜' || key === 'novel') {
-      const tag = key === '电击文库' ? '电击文库' : '轻小说';
-      const res = await fetch(API + '/v0/search/subjects?limit=24', {
+    const page = Math.max(1, parseInt(pageArg, 10) || 1);
+    const offset = (page - 1) * 24;
+    const novelTagMap = {
+      '电击文库': '电击文库',
+      '轻小说榜': '轻小说',
+      'novel': '轻小说',
+      '角川文库': '角川文库',
+      'MF文库J': 'MF文库J',
+      '异世界轻小说': '异世界',
+    };
+    if (Object.prototype.hasOwnProperty.call(novelTagMap, key)) {
+      const tag = novelTagMap[key];
+      const res = await fetch(API + '/v0/search/subjects?limit=24&offset=' + offset, {
         method: 'POST',
         headers: { ...HEADERS, 'Content-Type': 'application/json' },
         body: JSON.stringify({ keyword: '', filter: { type: [1], tag: [tag] }, sort: 'heat' }),
@@ -93,13 +103,25 @@ const plugin = {
         updateInfo: item.rating && item.rating.score ? '★ ' + item.rating.score : tag,
       }));
     }
-    const biliOrderMap = { '热门榜': 2, '高分榜': 4, '新作榜': 0 };
-    if (Object.prototype.hasOwnProperty.call(biliOrderMap, key)) {
+    const biliTabMap = {
+      '热门榜': { seasonType: 1, order: 2, extra: '' },
+      '高分榜': { seasonType: 1, order: 4, extra: '' },
+      '新作榜': { seasonType: 1, order: 0, extra: '' },
+      '国创榜': { seasonType: 4, order: 2, extra: '' },
+      '完结神作': { seasonType: 1, order: 4, extra: '&is_finish=1' },
+    };
+    if (Object.prototype.hasOwnProperty.call(biliTabMap, key)) {
+      const cfg = biliTabMap[key];
       try {
         const bRes = await fetch(
           BILI_API +
-            '/pgc/season/index/result?season_type=1&pagesize=24&type=1&sort=0&order=' +
-            biliOrderMap[key],
+            '/pgc/season/index/result?season_type=' +
+            cfg.seasonType +
+            '&pagesize=24&type=1&sort=0&order=' +
+            cfg.order +
+            '&page=' +
+            page +
+            cfg.extra,
           { headers: HEADERS }
         );
         const bJson = JSON.parse(await bRes.text());

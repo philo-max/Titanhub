@@ -11,6 +11,7 @@ import '../../../core/sources/media_source.dart';
 import '../../../core/sources/novel/legado_book_source.dart';
 import '../../../core/sources/novel/legado_store.dart';
 import '../../../core/sources/novel/linovelib_source.dart';
+import '../../../core/sources/venera/venera_policy.dart';
 import '../../../core/storage/app_database.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../media/models/media_models.dart';
@@ -18,9 +19,17 @@ import '../../media/providers/media_providers.dart';
 import '../../sources/source_hub_screen.dart';
 import '../../tracking/sync_provider.dart';
 
-const List<String> _animeHotTags = ['校园', '奇幻', '热血', '治愈', '悬疑', '科幻'];
-const List<String> _animeRankingTabs = ['热门榜', '高分榜', '新作榜', '每日新番'];
-const List<String> _mangaHotTags = ['热血', '恋爱', '奇幻', '搞笑', '悬疑', '日常'];
+const List<String> _animeHotTags = ['校园', '奇幻', '热血', '治愈', '悬疑', '科幻', '恋爱', '搞笑', '异世界', '机甲'];
+const List<String> _animeRankingTabs = ['热门榜', '高分榜', '新作榜', '国创榜', '完结神作', '每日新番'];
+const List<String> _mangaHotTags = ['热血', '恋爱', '奇幻', '搞笑', '悬疑', '日常', '异世界', '校园', '冒险', '治愈'];
+const List<String> _novelHotTags = ['异世界', '恋爱', '校园', '奇幻', '搞笑', '悬疑', '冒险', '百合'];
+
+int _nextExplorePage(int current) => (current % 8) + 1;
+
+bool _mangaSourceNeedsSetup(MediaSource src) {
+  final key = src.id.startsWith('venera-') ? src.id.substring(7) : src.id;
+  return veneraNeedsLogin(key) || veneraNeedsConfig(key);
+}
 
 String _searchRoute({
   MediaTypeFilter? type,
@@ -245,6 +254,11 @@ class _AnimeHubTab extends ConsumerStatefulWidget {
 
 class _AnimeHubTabState extends ConsumerState<_AnimeHubTab> {
   String _rankingTab = _animeRankingTabs.first;
+  int _page = 1;
+
+  void _shuffleBatch() {
+    setState(() => _page = _nextExplorePage(_page));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -254,102 +268,245 @@ class _AnimeHubTabState extends ConsumerState<_AnimeHubTab> {
         if (s.types.contains('anime')) s,
     ];
     final hasBangumi = animeSources.any((s) => s.id == 'bangumi');
+    final exploreKey = (
+      pluginId: 'bangumi',
+      tab: _rankingTab,
+      mediaType: 'anime',
+      page: _page,
+    );
     final exploreAsync = hasBangumi
-        ? ref.watch(sourceExploreItemsProvider(
-            (pluginId: 'bangumi', tab: _rankingTab, mediaType: 'anime'),
-          ))
+        ? ref.watch(sourceExplorePagedProvider(exploreKey))
         : const AsyncValue<List<MediaItem>>.data([]);
+    final recentAsync = ref.watch(recentTrackingProvider('anime'));
 
-    return CustomScrollView(
-      slivers: [
-        const SliverToBoxAdapter(
-          child: _HubHeader(
-            title: 'Titanhub · 番剧',
-            hint: '搜索番剧、标签或直达播放源…',
-            defaultType: MediaTypeFilter.anime,
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final tab in _animeRankingTabs)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _darkChoiceChip(
-                            key: Key('anime-ranking-$tab'),
-                            label: tab,
-                            selected: tab == _rankingTab,
-                            onSelected: () => setState(() => _rankingTab = tab),
-                          ),
-                        ),
-                    ],
-                  ),
+    return RefreshIndicator(
+      color: AppTheme.primary,
+      onRefresh: () async {
+        _shuffleBatch();
+      },
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: _HubHeader(
+              title: 'Titanhub · 番剧',
+              hint: '搜索番剧、标签或直达播放源…',
+              defaultType: MediaTypeFilter.anime,
+              trailingAction: TextButton.icon(
+                key: const Key('anime-shuffle-btn'),
+                onPressed: _shuffleBatch,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final tag in _animeHotTags)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text('#$tag', style: const TextStyle(fontSize: 11)),
-                            onPressed: () => context.push(_searchRoute(
-                              type: MediaTypeFilter.anime,
-                              query: 'tag:$tag',
-                            )),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
+                icon: const Icon(LucideIcons.shuffle, size: 14),
+                label: Text(_page > 1 ? '换一批 ($_page)' : '换一批',
+                    style: const TextStyle(fontSize: 12)),
+              ),
             ),
           ),
-        ),
-        exploreAsync.when(
-          loading: () => const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(
-                  child: CircularProgressIndicator(color: AppTheme.primary)),
-            ),
-          ),
-          error: (err, _) => SliverToBoxAdapter(
-            child: _EmptyHubBanner(
-              message: '番剧排行榜加载失败：$err',
-              actionLabel: '前往搜索番剧',
-              onAction: () =>
-                  context.push(_searchRoute(type: MediaTypeFilter.anime)),
-            ),
-          ),
-          data: (items) {
-            if (items.isEmpty) {
+          recentAsync.maybeWhen(
+            data: (recent) {
+              if (recent.isEmpty) {
+                return const SliverToBoxAdapter(child: SizedBox.shrink());
+              }
               return SliverToBoxAdapter(
-                child: _EmptyHubBanner(
-                  message: hasBangumi
-                      ? '暂无「$_rankingTab」数据，点下方直接搜索番剧。'
-                      : '未启用 Bangumi 推荐源，可在「源中心」开启或直接搜索。',
-                  actionLabel: '去搜番剧',
-                  onAction: () =>
-                      context.push(_searchRoute(type: MediaTypeFilter.anime)),
-                ),
+                child: _ContinueWatchingStrip(items: recent),
               );
-            }
-            return _MediaPosterGrid(items: items);
-          },
-        ),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
+            },
+            orElse: () => const SliverToBoxAdapter(child: SizedBox.shrink()),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final tab in _animeRankingTabs)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: _darkChoiceChip(
+                              key: Key('anime-ranking-$tab'),
+                              label: tab,
+                              selected: tab == _rankingTab,
+                              onSelected: () => setState(() {
+                                _rankingTab = tab;
+                                _page = 1;
+                              }),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final tag in _animeHotTags)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text('#$tag', style: const TextStyle(fontSize: 11)),
+                              onPressed: () => context.push(_searchRoute(
+                                type: MediaTypeFilter.anime,
+                                query: 'tag:$tag',
+                              )),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          exploreAsync.when(
+            loading: () => const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 48),
+                child: Center(
+                    child: CircularProgressIndicator(color: AppTheme.primary)),
+              ),
+            ),
+            error: (err, _) => SliverToBoxAdapter(
+              child: _EmptyHubBanner(
+                message: '番剧排行榜加载失败：$err',
+                actionLabel: '前往搜索番剧',
+                onAction: () =>
+                    context.push(_searchRoute(type: MediaTypeFilter.anime)),
+              ),
+            ),
+            data: (items) {
+              if (items.isEmpty) {
+                return SliverToBoxAdapter(
+                  child: _EmptyHubBanner(
+                    message: hasBangumi
+                        ? '暂无「$_rankingTab」第 $_page 批数据，点下方换回第一批或直接搜索。'
+                        : '未启用 Bangumi 推荐源，可在「源中心」开启或直接搜索。',
+                    actionLabel: hasBangumi && _page > 1 ? '回到第 1 批' : '去搜番剧',
+                    onAction: () {
+                      if (hasBangumi && _page > 1) {
+                        setState(() => _page = 1);
+                      } else {
+                        context.push(_searchRoute(type: MediaTypeFilter.anime));
+                      }
+                    },
+                  ),
+                );
+              }
+              return _MediaPosterGrid(items: items);
+            },
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ContinueWatchingStrip extends StatelessWidget {
+  const _ContinueWatchingStrip({required this.items});
+
+  final List<LocalTrackingData> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(LucideIcons.history, size: 14, color: AppTheme.primary),
+              SizedBox(width: 6),
+              Text(
+                '继续观看',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 64,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final t = items[index];
+                final pct = t.progress.clamp(0.0, 1.0);
+                final title = (t.chapterTitle != null && t.chapterTitle!.isNotEmpty)
+                    ? t.chapterTitle!
+                    : '第 ${t.chapterNo} 集';
+                return InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => context.push(
+                    '/detail/${Uri.encodeComponent(t.pluginId)}/${Uri.encodeComponent(t.mediaId)}',
+                  ),
+                  child: Container(
+                    width: 164,
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppTheme.surfaceElevated),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(2),
+                                child: LinearProgressIndicator(
+                                  value: pct > 0 ? pct : 0.08,
+                                  minHeight: 3,
+                                  backgroundColor: AppTheme.surfaceElevated,
+                                  color: AppTheme.primary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${(pct * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -364,101 +521,135 @@ class _MangaHubTab extends ConsumerStatefulWidget {
 class _MangaHubTabState extends ConsumerState<_MangaHubTab> {
   String? _selectedSourceId;
   String? _selectedTab;
+  int _page = 1;
+
+  void _shuffleBatch() {
+    setState(() => _page = _nextExplorePage(_page));
+  }
 
   @override
   Widget build(BuildContext context) {
     final activeSources = ref.watch(activeSourcesProvider);
-    final mangaSources = [
+    final rawMangaSources = [
       for (final s in activeSources)
         if (s.types.contains('manga')) s,
+    ];
+    // 免登录源优先排在前面，减少新用户一上来就碰到登录墙的体验断层
+    final mangaSources = [
+      ...rawMangaSources.where((s) => !_mangaSourceNeedsSetup(s)),
+      ...rawMangaSources.where(_mangaSourceNeedsSetup),
     ];
     final currentSourceId = mangaSources.any((s) => s.id == _selectedSourceId)
         ? _selectedSourceId!
         : (mangaSources.isNotEmpty ? mangaSources.first.id : null);
 
-    return CustomScrollView(
-      slivers: [
-        const SliverToBoxAdapter(
-          child: _HubHeader(
-            title: 'Titanhub · 漫画',
-            hint: '点击搜索漫画名、作者或标签…',
-            defaultType: MediaTypeFilter.manga,
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final tag in _mangaHotTags)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ActionChip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text('#$tag', style: const TextStyle(fontSize: 11)),
-                            onPressed: () => context.push(_searchRoute(
-                              type: MediaTypeFilter.manga,
-                              query: tag,
-                            )),
-                          ),
-                        ),
-                    ],
-                  ),
+    return RefreshIndicator(
+      color: AppTheme.primary,
+      onRefresh: () async {
+        _shuffleBatch();
+      },
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: _HubHeader(
+              title: 'Titanhub · 漫画',
+              hint: '点击搜索漫画名、作者或标签…',
+              defaultType: MediaTypeFilter.manga,
+              trailingAction: TextButton.icon(
+                key: const Key('manga-shuffle-btn'),
+                onPressed: _shuffleBatch,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 ),
-                if (mangaSources.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  const Text('漫画来源发现页',
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.textPrimary)),
-                  const SizedBox(height: 8),
+                icon: const Icon(LucideIcons.shuffle, size: 14),
+                label: Text(_page > 1 ? '换一批 ($_page)' : '换一批',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        for (final src in mangaSources)
+                        for (final tag in _mangaHotTags)
                           Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: _darkChoiceChip(
-                              label: src.name,
-                              selected: src.id == currentSourceId,
-                              onSelected: () => setState(() {
-                                _selectedSourceId = src.id;
-                                _selectedTab = null;
-                              }),
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text('#$tag', style: const TextStyle(fontSize: 11)),
+                              onPressed: () => context.push(_searchRoute(
+                                type: MediaTypeFilter.manga,
+                                query: tag,
+                              )),
                             ),
                           ),
                       ],
                     ),
                   ),
+                  if (mangaSources.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    const Text('漫画来源发现页',
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.textPrimary)),
+                    const SizedBox(height: 8),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final src in mangaSources)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: _darkChoiceChip(
+                                label: _mangaSourceNeedsSetup(src)
+                                    ? '${src.name} (需配置)'
+                                    : src.name,
+                                selected: src.id == currentSourceId,
+                                onSelected: () => setState(() {
+                                  _selectedSourceId = src.id;
+                                  _selectedTab = null;
+                                  _page = 1;
+                                }),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-        if (currentSourceId == null)
-          SliverToBoxAdapter(
-            child: _EmptyHubBanner(
-              message: '当前没有启用的漫画源，请先到「源中心」开启或巡检来源。',
-              actionLabel: '去搜索页',
-              onAction: () =>
-                  context.push(_searchRoute(type: MediaTypeFilter.manga)),
+          if (currentSourceId == null)
+            SliverToBoxAdapter(
+              child: _EmptyHubBanner(
+                message: '当前没有启用的漫画源，请先到「源中心」开启或巡检来源。',
+                actionLabel: '去搜索页',
+                onAction: () =>
+                    context.push(_searchRoute(type: MediaTypeFilter.manga)),
+              ),
+            )
+          else
+            _MangaSourceExploreSliver(
+              pluginId: currentSourceId,
+              selectedTab: _selectedTab,
+              page: _page,
+              onSelectTab: (t) => setState(() {
+                _selectedTab = t;
+                _page = 1;
+              }),
             ),
-          )
-        else
-          _MangaSourceExploreSliver(
-            pluginId: currentSourceId,
-            selectedTab: _selectedTab,
-            onSelectTab: (t) => setState(() => _selectedTab = t),
-          ),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      ),
     );
   }
 }
@@ -467,11 +658,13 @@ class _MangaSourceExploreSliver extends ConsumerWidget {
   const _MangaSourceExploreSliver({
     required this.pluginId,
     required this.selectedTab,
+    required this.page,
     required this.onSelectTab,
   });
 
   final String pluginId;
   final String? selectedTab;
+  final int page;
   final ValueChanged<String> onSelectTab;
 
   @override
@@ -512,8 +705,8 @@ class _MangaSourceExploreSliver extends ConsumerWidget {
             selectedTab != null && tabs.contains(selectedTab)
                 ? selectedTab!
                 : tabs.first;
-        final itemsAsync = ref.watch(sourceExploreItemsProvider(
-          (pluginId: pluginId, tab: activeTab, mediaType: 'manga'),
+        final itemsAsync = ref.watch(sourceExplorePagedProvider(
+          (pluginId: pluginId, tab: activeTab, mediaType: 'manga', page: page),
         ));
         return SliverMainAxisGroup(
           slivers: [
@@ -992,7 +1185,14 @@ class _EmptyHubBanner extends StatelessWidget {
   }
 }
 
-const List<String> _novelTabs = ['哔哩轻小说', '电击文库', '轻小说榜'];
+const List<String> _novelTabs = [
+  '哔哩轻小说',
+  '电击文库',
+  '轻小说榜',
+  '角川文库',
+  'MF文库J',
+  '异世界轻小说',
+];
 
 class _NovelHubTab extends ConsumerStatefulWidget {
   const _NovelHubTab();
@@ -1003,6 +1203,11 @@ class _NovelHubTab extends ConsumerStatefulWidget {
 
 class _NovelHubTabState extends ConsumerState<_NovelHubTab> {
   String _activeTab = _novelTabs.first;
+  int _page = 1;
+
+  void _shuffleBatch() {
+    setState(() => _page = _nextExplorePage(_page));
+  }
 
   Future<void> _showImportLegadoDialog() async {
     final controller = TextEditingController();
@@ -1118,109 +1323,166 @@ class _NovelHubTabState extends ConsumerState<_NovelHubTab> {
     final isLinovelib = _activeTab == '哔哩轻小说';
     final hasBangumi = ref.watch(enabledSourceIdsProvider).contains('bangumi');
     final exploreKey = isLinovelib
-        ? (pluginId: LinovelibSource.pluginId, tab: '', mediaType: 'novel')
-        : (pluginId: 'bangumi', tab: _activeTab, mediaType: 'novel');
+        ? (
+            pluginId: LinovelibSource.pluginId,
+            tab: '',
+            mediaType: 'novel',
+            page: _page,
+          )
+        : (
+            pluginId: 'bangumi',
+            tab: _activeTab,
+            mediaType: 'novel',
+            page: _page,
+          );
     final exploreAsync = (isLinovelib || hasBangumi)
-        ? ref.watch(sourceExploreItemsProvider(exploreKey))
+        ? ref.watch(sourceExplorePagedProvider(exploreKey))
         : const AsyncValue<List<MediaItem>>.data([]);
 
-    return CustomScrollView(
-      slivers: [
-        SliverToBoxAdapter(
-          child: _HubHeader(
-            title: 'Titanhub · 轻小说',
-            hint: '搜索轻小说、电击文库或已导入书源…',
-            defaultType: MediaTypeFilter.novel,
-            trailingAction: TextButton.icon(
-              key: const Key('novel-import-legado'),
-              onPressed: _showImportLegadoDialog,
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              ),
-              icon: const Icon(LucideIcons.plus, size: 14),
-              label: const Text('导入书源', style: TextStyle(fontSize: 12)),
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final tab in _novelTabs)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: _darkChoiceChip(
-                            key: Key('novel-tab-$tab'),
-                            label: tab,
-                            selected: tab == _activeTab,
-                            onSelected: () => setState(() => _activeTab = tab),
-                          ),
-                        ),
-                    ],
+    return RefreshIndicator(
+      color: AppTheme.primary,
+      onRefresh: () async {
+        _shuffleBatch();
+      },
+      child: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(
+            child: _HubHeader(
+              title: 'Titanhub · 轻小说',
+              hint: '搜索轻小说、电击文库或已导入书源…',
+              defaultType: MediaTypeFilter.novel,
+              trailingAction: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton.icon(
+                    key: const Key('novel-shuffle-btn'),
+                    onPressed: _shuffleBatch,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    ),
+                    icon: const Icon(LucideIcons.shuffle, size: 14),
+                    label: Text(_page > 1 ? '换一批 ($_page)' : '换一批',
+                        style: const TextStyle(fontSize: 12)),
                   ),
-                ),
-                if (customNovelSources.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final src in customNovelSources)
-                        GestureDetector(
-                          onLongPress: () => _confirmRemoveLegado(src),
-                          child: ActionChip(
-                            avatar: const Icon(LucideIcons.bookMarked, size: 13),
-                            label: Text(src.name, style: const TextStyle(fontSize: 11)),
-                            onPressed: () => context.push(_searchRoute(
-                              type: MediaTypeFilter.novel,
-                              sourceId: src.id,
-                            )),
-                          ),
-                        ),
-                    ],
+                  TextButton.icon(
+                    key: const Key('novel-import-legado'),
+                    onPressed: _showImportLegadoDialog,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    ),
+                    icon: const Icon(LucideIcons.plus, size: 14),
+                    label: const Text('导入书源', style: TextStyle(fontSize: 12)),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
-        ),
-        exploreAsync.when(
-          loading: () => const SliverToBoxAdapter(
+          SliverToBoxAdapter(
             child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(
-                  child: CircularProgressIndicator(color: AppTheme.primary)),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final tab in _novelTabs)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: _darkChoiceChip(
+                              key: Key('novel-tab-$tab'),
+                              label: tab,
+                              selected: tab == _activeTab,
+                              onSelected: () => setState(() {
+                                _activeTab = tab;
+                                _page = 1;
+                              }),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final tag in _novelHotTags)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text('#$tag', style: const TextStyle(fontSize: 11)),
+                              onPressed: () => context.push(_searchRoute(
+                                type: MediaTypeFilter.novel,
+                                query: tag,
+                              )),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (customNovelSources.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final src in customNovelSources)
+                          GestureDetector(
+                            onLongPress: () => _confirmRemoveLegado(src),
+                            child: ActionChip(
+                              avatar: const Icon(LucideIcons.bookMarked, size: 13),
+                              label: Text(src.name, style: const TextStyle(fontSize: 11)),
+                              onPressed: () => context.push(_searchRoute(
+                                type: MediaTypeFilter.novel,
+                                sourceId: src.id,
+                              )),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
-          error: (err, _) => SliverToBoxAdapter(
-            child: _EmptyHubBanner(
-              message: '小说榜单加载失败：$err',
-              actionLabel: '重试加载',
-              onAction: () => ref.invalidate(sourceExploreItemsProvider(exploreKey)),
+          exploreAsync.when(
+            loading: () => const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 48),
+                child: Center(
+                    child: CircularProgressIndicator(color: AppTheme.primary)),
+              ),
             ),
+            error: (err, _) => SliverToBoxAdapter(
+              child: _EmptyHubBanner(
+                message: '小说榜单加载失败：$err',
+                actionLabel: '重试加载',
+                onAction: () => ref.invalidate(sourceExplorePagedProvider(exploreKey)),
+              ),
+            ),
+            data: (items) {
+              if (items.isEmpty) {
+                return SliverToBoxAdapter(
+                  child: _EmptyHubBanner(
+                    message: '暂无「$_activeTab」数据，可导入 Legado 书源或前往搜索。',
+                    actionLabel: _page > 1 ? '回到第 1 批' : '导入 Legado 书源',
+                    onAction: _page > 1
+                        ? () => setState(() => _page = 1)
+                        : _showImportLegadoDialog,
+                  ),
+                );
+              }
+              return _MediaPosterGrid(items: items);
+            },
           ),
-          data: (items) {
-            if (items.isEmpty) {
-              return SliverToBoxAdapter(
-                child: _EmptyHubBanner(
-                  message: '暂无「$_activeTab」数据，可导入 Legado 书源或前往搜索。',
-                  actionLabel: '导入 Legado 书源',
-                  onAction: _showImportLegadoDialog,
-                ),
-              );
-            }
-            return _MediaPosterGrid(items: items);
-          },
-        ),
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
+      ),
     );
   }
 }

@@ -265,27 +265,74 @@ final sourceExploreTabsProvider = FutureProvider.family<List<String>, String>((r
 });
 
 typedef ExploreRequest = ({String pluginId, String tab, String mediaType});
+typedef PagedExploreRequest = ({String pluginId, String tab, String mediaType, int page});
 
-final sourceExploreItemsProvider = FutureProvider.family<List<MediaItem>, ExploreRequest>((ref, arg) async {
+Future<List<MediaItem>> _fetchExploreItems(
+  Ref ref, {
+  required String pluginId,
+  required String tab,
+  required String mediaType,
+  required int page,
+}) async {
   final runner = ref.watch(localPluginRunnerProvider);
-  final source = ref.watch(sourceByIdProvider(arg.pluginId));
-  final callArg = (runner.hasVeneraSource(arg.pluginId) ||
-          (arg.pluginId == 'bangumi' && arg.tab.isNotEmpty))
-      ? arg.tab
-      : arg.mediaType;
+  final source = ref.watch(sourceByIdProvider(pluginId));
+  final isVenera = runner.hasVeneraSource(pluginId);
+  final callArg = (isVenera ||
+          (pluginId == 'bangumi' && tab.isNotEmpty) ||
+          (pluginId == 'mangadex' && tab.isNotEmpty))
+      ? tab
+      : mediaType;
+  final args = (page > 1 && !isVenera) ? <dynamic>[callArg, page] : <dynamic>[callArg];
   final raw = await runner
-      .call(arg.pluginId, 'explore', [callArg])
+      .call(pluginId, 'explore', args)
       .timeout(_searchSourceTimeout);
   if (raw is! List) return const <MediaItem>[];
-  return [
+  final items = [
     for (final entry in raw)
       if (entry is Map)
         MediaItem.fromJson({
           ...Map<String, dynamic>.from(entry),
-          'pluginId': arg.pluginId,
-          'pluginName': source?.name ?? arg.pluginId,
+          'pluginId': pluginId,
+          'pluginName': source?.name ?? pluginId,
         }),
   ];
+  // 对仅支持单页返回的 Venera 发现源，在「换一批」(page > 1) 时按确定性偏移轮换，避免每次看到固定前几本。
+  if (isVenera && page > 1 && items.length > 6) {
+    final shift = ((page - 1) * 9) % items.length;
+    return [...items.sublist(shift), ...items.sublist(0, shift)];
+  }
+  return items;
+}
+
+final sourceExploreItemsProvider = FutureProvider.family<List<MediaItem>, ExploreRequest>((ref, arg) {
+  return _fetchExploreItems(
+    ref,
+    pluginId: arg.pluginId,
+    tab: arg.tab,
+    mediaType: arg.mediaType,
+    page: 1,
+  );
+});
+
+final sourceExplorePagedProvider =
+    FutureProvider.family<List<MediaItem>, PagedExploreRequest>((ref, arg) {
+  return _fetchExploreItems(
+    ref,
+    pluginId: arg.pluginId,
+    tab: arg.tab,
+    mediaType: arg.mediaType,
+    page: arg.page < 1 ? 1 : arg.page,
+  );
+});
+
+final recentTrackingProvider =
+    FutureProvider.autoDispose.family<List<LocalTrackingData>, String?>((ref, mediaType) async {
+  final db = ref.watch(databaseProvider);
+  try {
+    return await db.getRecentTracking(limit: 8, mediaType: mediaType);
+  } catch (_) {
+    return const <LocalTrackingData>[];
+  }
 });
 
 /// Automatically probes enabled playable/readable sources in the background for
