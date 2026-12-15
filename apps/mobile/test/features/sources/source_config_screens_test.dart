@@ -28,14 +28,13 @@ VeneraSourcesState mangaState({bool showAdult = false, bool withCatalog = false}
 
 void main() {
   group('来源配置入口页', () {
-    testWidgets('列出四类入口，小说与影视为灰态“即将支持”，不出现引擎名', (tester) async {
+    testWidgets('列出动漫、漫画、小说三类可用入口，不出现即将支持与引擎名', (tester) async {
       await pumpScreen(tester, const SourceHubScreen(),
           kazumi: KazumiSourcesState(loaded: true, installed: [kazumiItem('AGE')]), venera: mangaState());
       expect(find.text('动漫源配置'), findsOneWidget);
       expect(find.text('漫画源配置'), findsOneWidget);
       expect(find.text('小说源配置'), findsOneWidget);
-      expect(find.text('影视源配置'), findsOneWidget);
-      expect(find.text('即将支持'), findsNWidgets(2));
+      expect(find.text('即将支持'), findsNothing);
       expect(find.text('已安装 1 个 · 已启用 1 个'), findsOneWidget);
       expect(find.text('已安装 6 个 · 已启用 2 个'), findsOneWidget);
       expect(find.textContaining('Kazumi'), findsNothing);
@@ -43,16 +42,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('小说与影视不可点击，动漫与漫画可进入配置页', (tester) async {
+    testWidgets('动漫、漫画与小说均可进入配置页', (tester) async {
       await pumpScreen(tester, const SourceHubScreen(), route: '/sources');
       await tester.tap(find.byKey(const Key('source-kind-novel')));
-      await tester.pumpAndSettle();
-      expect(find.text('进入配置页'), findsNothing);
-      await tester.tap(find.byKey(const Key('source-kind-movie')));
-      await tester.pumpAndSettle();
-      expect(find.text('进入配置页'), findsNothing);
-      expect(find.byType(SourceHubScreen), findsOneWidget);
-      await tester.tap(find.byKey(const Key('source-kind-manga')));
       await tester.pumpAndSettle();
       expect(find.text('进入配置页'), findsOneWidget);
     });
@@ -63,7 +55,7 @@ void main() {
           await pumpScreen(tester, const SourceHubScreen(), size: size, brightness: brightness);
           expect(tester.takeException(), isNull);
           expect(find.text('来源配置'), findsOneWidget);
-          expect(find.text('即将支持'), findsNWidgets(2));
+          expect(find.text('即将支持'), findsNothing);
         });
       }
     }

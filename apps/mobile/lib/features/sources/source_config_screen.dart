@@ -45,7 +45,9 @@ class _SourceConfigScreenState extends ConsumerState<SourceConfigScreen> {
       _importing = true;
       _importError = null;
     });
-    final error = await _controller.importSubscription(_kind, _importController.text);
+    final error = _kind == SourceKind.novel
+        ? await _controller.importLegadoJson(_importController.text)
+        : await _controller.importSubscription(_kind, _importController.text);
     if (!mounted) return;
     setState(() {
       _importing = false;
@@ -104,13 +106,17 @@ class _SourceConfigScreenState extends ConsumerState<SourceConfigScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              _buildActions(view),
+              if (_kind != SourceKind.novel) _buildActions(view),
               SourceUrlPanel(
-                title: '导入订阅地址',
-                description: '粘贴 HTTPS 目录地址（目录下需有 index.json），自动识别格式并安装其中的来源。',
+                title: _kind == SourceKind.novel ? '导入 Legado 书源 (JSON)' : '导入订阅地址',
+                description: _kind == SourceKind.novel
+                    ? '粘贴单个或数组格式的 Legado 书源 JSON，导入后自动持久化并参与小说搜索。'
+                    : '粘贴 HTTPS 目录地址（目录下需有 index.json），自动识别格式并安装其中的来源。',
                 fieldKey: const Key('source-import-url'),
                 controller: _importController,
-                hint: 'https://example.com/sources/',
+                hint: _kind == SourceKind.novel
+                    ? '[{"bookSourceName":"...","bookSourceUrl":"https://..."}]'
+                    : 'https://example.com/sources/',
                 error: _importError,
                 actions: [
                   FilledButton(
@@ -120,32 +126,33 @@ class _SourceConfigScreenState extends ConsumerState<SourceConfigScreen> {
                   ),
                 ],
               ),
-              SourceUrlPanel(
-                title: '默认目录地址（可选）',
-                description: catalogDescription(view.catalogUrl, _defaultMirrors),
-                fieldKey: const Key('source-catalog-url'),
-                controller: _catalogController,
-                hint: 'https://example.com/rules/',
-                actions: [
-                  FilledButton(
-                    key: const Key('source-catalog-save'),
-                    onPressed: view.busy
-                        ? null
-                        : () => _controller.setCatalogUrl(_kind, _catalogController.text),
-                    child: const Text('保存'),
-                  ),
-                  TextButton(
-                    key: const Key('source-catalog-reset'),
-                    onPressed: view.busy
-                        ? null
-                        : () {
-                            _catalogController.clear();
-                            _controller.setCatalogUrl(_kind, '');
-                          },
-                    child: const Text('恢复默认镜像'),
-                  ),
-                ],
-              ),
+              if (_kind != SourceKind.novel)
+                SourceUrlPanel(
+                  title: '默认目录地址（可选）',
+                  description: catalogDescription(view.catalogUrl, _defaultMirrors),
+                  fieldKey: const Key('source-catalog-url'),
+                  controller: _catalogController,
+                  hint: 'https://example.com/rules/',
+                  actions: [
+                    FilledButton(
+                      key: const Key('source-catalog-save'),
+                      onPressed: view.busy
+                          ? null
+                          : () => _controller.setCatalogUrl(_kind, _catalogController.text),
+                      child: const Text('保存'),
+                    ),
+                    TextButton(
+                      key: const Key('source-catalog-reset'),
+                      onPressed: view.busy
+                          ? null
+                          : () {
+                              _catalogController.clear();
+                              _controller.setCatalogUrl(_kind, '');
+                            },
+                      child: const Text('恢复默认镜像'),
+                    ),
+                  ],
+                ),
               if (view.error != null) SourceNotice(view.error!, AppTheme.danger),
               if (view.report != null) SourceReportPanel(view.report!),
               if (view.loadErrors.isNotEmpty)
@@ -226,7 +233,7 @@ class _SourceConfigScreenState extends ConsumerState<SourceConfigScreen> {
           Switch(
             key: const Key('source-show-adult'),
             value: view.showAdult,
-            activeColor: AppTheme.primary,
+            activeThumbColor: AppTheme.primary,
             onChanged: view.busy ? null : _controller.setShowAdult,
           ),
         ],

@@ -118,15 +118,18 @@ void main() {
   }
 
   group('聚合 provider', () {
-    test('四类入口：仅动漫、漫画可用，小说影视为空占位', () {
-      expect(SourceKind.values.where((k) => k.available), [SourceKind.anime, SourceKind.manga]);
+    test('四类入口：动漫、漫画、小说可用，影视为空占位', () {
+      expect(SourceKind.values.where((k) => k.available), [
+        SourceKind.anime,
+        SourceKind.manga,
+        SourceKind.novel,
+      ]);
       expect(SourceKind.novel.title, '小说源配置');
       expect(SourceKind.movie.title, '影视源配置');
-      for (final kind in [SourceKind.novel, SourceKind.movie]) {
-        final view = container.read(unifiedKindViewProvider(kind));
-        expect(view.sources, isEmpty);
-        expect(view.available, isEmpty);
-      }
+      expect(container.read(unifiedKindViewProvider(SourceKind.novel)).sources, isNotEmpty);
+      final movieView = container.read(unifiedKindViewProvider(SourceKind.movie));
+      expect(movieView.sources, isEmpty);
+      expect(movieView.available, isEmpty);
       expect(SourceKind.fromSlug('manga'), SourceKind.manga);
       expect(SourceKind.fromSlug('x'), isNull);
     });
@@ -135,7 +138,7 @@ void main() {
       await loadBoth();
       final anime = container.read(unifiedKindViewProvider(SourceKind.anime));
       final manga = container.read(unifiedKindViewProvider(SourceKind.manga));
-      expect(anime.sources.length, 17);
+      expect(anime.sources.length, 21);
       expect(anime.sources.every((s) => s.kind == SourceKind.anime && s.enabled), isTrue);
       expect(manga.sources.length, 33);
       expect(manga.sources.every((s) => s.kind == SourceKind.manga), isTrue);
@@ -175,7 +178,7 @@ void main() {
       await controller.uninstall('venera-copy_manga');
       expect(container.read(unifiedKindViewProvider(SourceKind.anime)).sources.any((s) => s.id == 'kazumi-age'), isFalse);
       expect(container.read(unifiedKindViewProvider(SourceKind.manga)).sources.any((s) => s.id == 'venera-copy_manga'), isFalse);
-      expect(container.read(unifiedEnabledCountProvider), 16 + 19);
+      expect(container.read(unifiedEnabledCountProvider), 20 + 19);
     });
 
     test('一键安装推荐来源：漫画不含成人向，结果报告可见', () async {
@@ -193,10 +196,10 @@ void main() {
     test('一键安装推荐来源：动漫全量安装并汇总', () async {
       await controllerOf().installRecommended(SourceKind.anime);
       final view = container.read(unifiedKindViewProvider(SourceKind.anime));
-      expect(view.sources.length, 17);
-      expect(view.report!.installed, 17);
+      expect(view.sources.length, 21);
+      expect(view.report!.installed, 21);
       expect(view.report!.skipped, 1);
-      expect(view.report!.summary, contains('新装 17'));
+      expect(view.report!.summary, contains('新装 21'));
     });
 
     test('检查更新：目录版本更高的来源带可更新标签，全部更新后消失', () async {
@@ -261,9 +264,9 @@ void main() {
       await disableAllLegacy();
       await controllerOf().installRecommended(SourceKind.anime);
       final view = container.read(unifiedKindViewProvider(SourceKind.anime));
-      expect(view.enabledCount, 17);
-      expect(view.report!.enabled, 17);
-      expect(container.read(unifiedEnabledCountProvider), 17);
+      expect(view.enabledCount, 21);
+      expect(view.report!.enabled, 21);
+      expect(container.read(unifiedEnabledCountProvider), 21);
     });
 
     test('用户手动停用的来源不会被一键启用，重新手动启用后清除标记', () async {

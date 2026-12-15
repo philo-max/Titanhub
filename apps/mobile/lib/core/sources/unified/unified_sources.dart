@@ -1,9 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../sandbox/local_plugin_runner.dart';
 import '../kazumi/kazumi_manager.dart';
 import '../kazumi/kazumi_models.dart';
 import '../kazumi/kazumi_providers.dart';
+import '../local_sources.dart';
 import '../market/market_infra.dart';
+import '../media_source.dart';
+import '../novel/legado_book_source.dart';
+import '../novel/legado_store.dart';
+import '../novel/linovelib_source.dart';
 import '../venera/venera_catalog.dart';
 import '../venera/venera_manager.dart';
 import '../venera/venera_models.dart';
@@ -152,6 +158,28 @@ UnifiedKindView _mangaView(VeneraSourcesState state) {
   );
 }
 
+UnifiedKindView _novelView(Ref ref) {
+  final installed = ref.watch(installedNovelSourcesProvider);
+  final enabled = ref.watch(enabledSourceIdsProvider);
+  final all = <String, MediaSource>{
+    linovelibMediaSource.id: linovelibMediaSource,
+    for (final s in installed) s.id: s,
+  }.values.toList();
+  return UnifiedKindView(
+    sources: [
+      for (final s in all)
+        UnifiedSource(
+          id: s.id,
+          name: s.name,
+          version: s.id == LinovelibSource.pluginId ? '多镜像内置' : 'Legado',
+          kind: SourceKind.novel,
+          enabled: enabled.contains(s.id),
+        ),
+    ],
+    loaded: true,
+  );
+}
+
 final unifiedKindViewProvider = Provider.family<UnifiedKindView, SourceKind>((ref, kind) {
   switch (kind) {
     case SourceKind.anime:
@@ -159,6 +187,7 @@ final unifiedKindViewProvider = Provider.family<UnifiedKindView, SourceKind>((re
     case SourceKind.manga:
       return _mangaView(ref.watch(veneraSourcesProvider));
     case SourceKind.novel:
+      return _novelView(ref);
     case SourceKind.movie:
       return const UnifiedKindView(loaded: true);
   }
@@ -166,7 +195,8 @@ final unifiedKindViewProvider = Provider.family<UnifiedKindView, SourceKind>((re
 
 final unifiedEnabledCountProvider = Provider<int>((ref) {
   return ref.watch(unifiedKindViewProvider(SourceKind.anime)).enabledCount +
-      ref.watch(unifiedKindViewProvider(SourceKind.manga)).enabledCount;
+      ref.watch(unifiedKindViewProvider(SourceKind.manga)).enabledCount +
+      ref.watch(unifiedKindViewProvider(SourceKind.novel)).enabledCount;
 });
 
 final subscriptionFetcherProvider = Provider<MirrorFetcher>((ref) => MirrorFetcher());
@@ -215,15 +245,84 @@ class UnifiedSourceController {
     }
   }
 
+  static bool _isNovelSourceId(String id) =>
+      id == LinovelibSource.pluginId || id.startsWith('legado-');
+
   Future<void> install(String id) =>
       id.startsWith(veneraIdPrefix) ? _venera.installOne(id) : _kazumi.installOne(id);
 
-  Future<void> setEnabled(String id, bool enabled) => id.startsWith(veneraIdPrefix)
-      ? _venera.setEnabled(id, enabled)
-      : _kazumi.setEnabled(id, enabled);
+  Future<void> setEnabled(String id, bool enabled) async {
+    if (_isNovelSourceId(id)) {
+      _ref.read(enabledSourceIdsProvider.notifier).update((set) {
+        final next = {...set};
+        if (enabled) {
+          next.add(id);
+        } else {
+          next.remove(id);
+        }
+        return next;
+      });
+      return;
+    }
+    if (id.startsWith(veneraIdPrefix)) {
+      await _venera.setEnabled(id, enabled);
+    } else {
+      await _kazumi.setEnabled(id, enabled);
+    }
+  }
 
-  Future<void> uninstall(String id) =>
-      id.startsWith(veneraIdPrefix) ? _venera.uninstall(id) : _kazumi.uninstall(id);
+  Future<void> uninstall(String id) async {
+    if (id == LinovelibSource.pluginId) {
+      // 内置轻小说源不可卸载，改为停用
+      await setEnabled(id, false);
+      return;
+    }
+    if (id.startsWith('legado-')) {
+      await _ref.read(legadoStoreProvider).removeById(id);
+      _ref.read(localPluginRunnerProvider).unregisterLegadoSource(id);
+      _ref.read(installedNovelSourcesProvider.notifier).update(
+            (list) => list.where((item) => item.id != id).toList(),
+          );
+      _ref.read(enabledSourceIdsProvider.notifier).update(
+            (set) => {...set}..remove(id),
+          );
+      return;
+    }
+    if (id.startsWith(veneraIdPrefix)) {
+      await _venera.uninstall(id);
+    } else {
+      await _kazumi.uninstall(id);
+    }
+  }
+
+  /// 直接导入 Legado 书源 JSON（支持单个对象或数组）并持久化到本地。
+  Future<String?> importLegadoJson(String raw) async {
+    final text = raw.trim();
+    if (text.isEmpty) return '请粘贴 Legado 书源 JSON 内容';
+    try {
+      final parsed = LegadoBookSource.parseList(text);
+      if (parsed.isEmpty) return '未识别到有效的 Legado 书源（需包含 bookSourceName 与 bookSourceUrl）';
+      final runner = _ref.read(localPluginRunnerProvider);
+      await _ref.read(legadoStoreProvider).upsertAll(parsed);
+      final addedById = <String, MediaSource>{};
+      for (final s in parsed) {
+        final id = s.stableId;
+        runner.registerLegadoSource(id, s);
+        addedById[id] = s.toMediaSource();
+      }
+      _ref.read(installedNovelSourcesProvider.notifier).update((list) {
+        final merged = <String, MediaSource>{
+          for (final item in list) item.id: item,
+          ...addedById,
+        };
+        return merged.values.toList();
+      });
+      _ref.read(enabledSourceIdsProvider.notifier).update((s) => {...s, ...addedById.keys});
+      return null;
+    } catch (e) {
+      return '书源 JSON 解析失败：$e';
+    }
+  }
 
   Future<void> setShowAdult(bool value) => _venera.setShowAdult(value);
 

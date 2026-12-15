@@ -58,11 +58,22 @@ class MainlandDohResolver {
 
   final Dio _dio;
   final Map<String, ({String ip, DateTime expiresAt})> _cache = {};
+  String? _preferredEndpoint;
+  DateTime? _preferredUntil;
 
   static const List<String> endpoints = [
     'https://223.5.5.5/resolve',
     'https://1.12.12.12/resolve',
   ];
+
+  List<String> _orderedEndpoints() {
+    final pref = _preferredEndpoint;
+    final until = _preferredUntil;
+    if (pref != null && until != null && DateTime.now().isBefore(until)) {
+      return [pref, for (final ep in endpoints) if (ep != pref) ep];
+    }
+    return endpoints;
+  }
 
   Future<String?> resolveA(String host) async {
     final normalized = host.trim().toLowerCase();
@@ -71,14 +82,14 @@ class MainlandDohResolver {
     if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
       return cached.ip;
     }
-    for (final endpoint in endpoints) {
+    for (final endpoint in _orderedEndpoints()) {
       try {
         final res = await _dio.get<Map<String, dynamic>>(
           endpoint,
           queryParameters: {'name': normalized, 'type': 'A'},
           options: Options(
-            sendTimeout: const Duration(seconds: 3),
-            receiveTimeout: const Duration(seconds: 3),
+            sendTimeout: const Duration(milliseconds: 2500),
+            receiveTimeout: const Duration(milliseconds: 2500),
           ),
         );
         final answers = res.data?['Answer'];
@@ -92,6 +103,8 @@ class MainlandDohResolver {
                   ip: ip,
                   expiresAt: DateTime.now().add(Duration(seconds: ttl.clamp(30, 600))),
                 );
+                _preferredEndpoint = endpoint;
+                _preferredUntil = DateTime.now().add(const Duration(minutes: 5));
                 return ip;
               }
             }
@@ -109,15 +122,26 @@ class MainlandDohResolver {
 /// Mainland-reachable DoH (`223.5.5.5` / `1.12.12.12`) while letting Dart's
 /// `HttpClient` perform full native TLS SNI + certificate validation.
 class MainlandDohProxy {
-  MainlandDohProxy({MainlandDohResolver? resolver})
-      : _resolver = resolver ?? MainlandDohResolver();
+  MainlandDohProxy({
+    MainlandDohResolver? resolver,
+    Future<List<InternetAddress>> Function(String host)? lookup,
+  })  : _resolver = resolver ?? MainlandDohResolver(),
+        _lookup = lookup ?? InternetAddress.lookup;
 
   static final MainlandDohProxy instance = MainlandDohProxy();
 
   final MainlandDohResolver _resolver;
+  final Future<List<InternetAddress>> Function(String host) _lookup;
+  final Map<String, ({InternetAddress addr, DateTime expiresAt})> _routeCache = {};
   ServerSocket? _server;
 
   int? get port => _server?.port;
+
+  static void _tuneSocket(Socket socket) {
+    try {
+      socket.setOption(SocketOption.tcpNoDelay, true);
+    } catch (_) {}
+  }
 
   Future<int> start() async {
     if (_server != null) return _server!.port;
@@ -146,53 +170,100 @@ class MainlandDohProxy {
   }
 
   Future<Socket> _connectUpstream(String host, int port) async {
+    final routeKey = '${host.toLowerCase()}:$port';
+    final cachedRoute = _routeCache[routeKey];
+    if (cachedRoute != null && DateTime.now().isBefore(cachedRoute.expiresAt)) {
+      try {
+        final sock = await Socket.connect(
+          cachedRoute.addr,
+          port,
+          timeout: const Duration(milliseconds: 3500),
+        );
+        _tuneSocket(sock);
+        return sock;
+      } catch (_) {
+        _routeCache.remove(routeKey);
+      }
+    }
+
     // 1. Check system DNS first. Under VPN/TUN (Fake-IP or Redir-Host), system
     //    DNS returns a tunnel-routable address (e.g. 198.18.x.x) that MUST NOT
     //    be bypassed via Mainland DoH.
     List<InternetAddress> sysAddrs = const [];
     try {
-      sysAddrs = await InternetAddress.lookup(host)
-          .timeout(const Duration(seconds: 3));
+      sysAddrs = await _lookup(host).timeout(const Duration(milliseconds: 2200));
     } catch (_) {}
 
     if (sysAddrs.any(_isFakeOrPrivateIpv4)) {
-      return Socket.connect(
-        sysAddrs.firstWhere(_isFakeOrPrivateIpv4),
-        port,
-        timeout: const Duration(seconds: 10),
-      );
-    }
-
-    if (sysAddrs.isNotEmpty) {
+      final target = sysAddrs.firstWhere(_isFakeOrPrivateIpv4);
       try {
-        return await Socket.connect(
-          sysAddrs.first,
+        final sock = await Socket.connect(
+          target,
           port,
           timeout: const Duration(seconds: 5),
         );
+        _tuneSocket(sock);
+        return sock;
       } catch (_) {
-        // Fall through to Mainland DoH in case system DNS was poisoned.
+        // Fake-IP 拒绝连接或不可达时，继续回落 DoH 解析真实地址
+      }
+    }
+
+    if (sysAddrs.isNotEmpty) {
+      // IPv4 优先：避免国内移动网络或高延迟代理上 IPv6 黑洞导致 5 秒卡顿
+      final ordered = [
+        ...sysAddrs.where((a) => a.type == InternetAddressType.IPv4),
+        ...sysAddrs.where((a) => a.type != InternetAddressType.IPv4),
+      ];
+      for (final addr in ordered.take(2)) {
+        try {
+          final sock = await Socket.connect(
+            addr,
+            port,
+            timeout: const Duration(milliseconds: 2500),
+          );
+          _tuneSocket(sock);
+          _routeCache[routeKey] = (
+            addr: addr,
+            expiresAt: DateTime.now().add(const Duration(minutes: 3)),
+          );
+          return sock;
+        } catch (_) {
+          // Try next IP or fall through to Mainland DoH.
+        }
       }
     }
 
     // 2. Fallback to Mainland DoH (AliDNS / DNSPod) to bypass ISP DNS poisoning.
     final resolvedIp = await _resolver.resolveA(host);
     if (resolvedIp != null && resolvedIp.isNotEmpty) {
-      return Socket.connect(
-        resolvedIp,
+      final addr = InternetAddress.tryParse(resolvedIp);
+      final sock = await Socket.connect(
+        addr ?? resolvedIp,
         port,
-        timeout: const Duration(seconds: 10),
+        timeout: const Duration(seconds: 8),
       );
+      _tuneSocket(sock);
+      if (addr != null) {
+        _routeCache[routeKey] = (
+          addr: addr,
+          expiresAt: DateTime.now().add(const Duration(minutes: 3)),
+        );
+      }
+      return sock;
     }
 
-    return Socket.connect(
+    final sock = await Socket.connect(
       host,
       port,
-      timeout: const Duration(seconds: 10),
+      timeout: const Duration(seconds: 8),
     );
+    _tuneSocket(sock);
+    return sock;
   }
 
   void _handleClient(Socket client) {
+    _tuneSocket(client);
     final buf = <int>[];
     Socket? upstream;
     late StreamSubscription<List<int>> sub;

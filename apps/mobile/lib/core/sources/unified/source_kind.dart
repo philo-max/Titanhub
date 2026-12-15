@@ -1,7 +1,7 @@
 enum SourceKind {
   anime('anime', '动漫', '动漫源配置', true),
   manga('manga', '漫画', '漫画源配置', true),
-  novel('novel', '小说', '小说源配置', false),
+  novel('novel', '小说', '小说源配置', true),
   movie('movie', '影视', '影视源配置', false);
 
   const SourceKind(this.slug, this.label, this.title, this.available);

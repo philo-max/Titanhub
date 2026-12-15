@@ -71,7 +71,10 @@ void main() {
           ],
         }));
       }));
-    final proxy = MainlandDohProxy(resolver: MainlandDohResolver(dio: dohDio));
+    final proxy = MainlandDohProxy(
+      resolver: MainlandDohResolver(dio: dohDio),
+      lookup: (_) async => const [],
+    );
     final proxyPort = await proxy.start();
     addTearDown(proxy.stop);
 
