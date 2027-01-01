@@ -33,13 +33,26 @@ describe('Runtime API_BASE dynamic resolution', () => {
     expect(`${API_BASE}/api/plugins`).toBe('http://127.0.0.1:3999/api/plugins');
   });
 
-  it('reads apiBase from URL query parameters and caches in sessionStorage', () => {
-    mockWindow.location = new URL('http://127.0.0.1:3000/?apiBase=http%3A%2F%2F127.0.0.1%3A3005');
-    expect(getApiBase()).toBe('http://127.0.0.1:3005');
-    expect(mockWindow.sessionStorage.getItem('titanhub_api_base')).toBe('http://127.0.0.1:3005');
+  it('ignores an ?apiBase= URL parameter (external-link tampering must not work)', () => {
+    mockWindow.location = new URL('http://127.0.0.1:3000/?apiBase=https%3A%2F%2Fevil.example.com');
+    expect(getApiBase()).toBe('http://127.0.0.1:3001');
+    // …and nothing is persisted for later calls either
+    expect(mockWindow.sessionStorage.getItem('titanhub_api_base')).toBeNull();
   });
 
-  it('falls back to default 127.0.0.1:3001 if no desktop bridge or query param', () => {
+  it('ignores a pre-seeded sessionStorage titanhub_api_base value', () => {
+    mockSessionStorage['titanhub_api_base'] = 'https://evil.example.com';
+    mockWindow.location = new URL('http://127.0.0.1:3000/');
+    expect(getApiBase()).toBe('http://127.0.0.1:3001');
+  });
+
+  it('ignores a window.__TITANHUB_API_BASE__ global override', () => {
+    mockWindow.__TITANHUB_API_BASE__ = 'https://evil.example.com';
+    mockWindow.location = new URL('http://127.0.0.1:3000/');
+    expect(getApiBase()).toBe('http://127.0.0.1:3001');
+  });
+
+  it('falls back to default 127.0.0.1:3001 if no desktop bridge is present', () => {
     mockWindow.location = new URL('http://127.0.0.1:3000/');
     expect(getApiBase()).toBe('http://127.0.0.1:3001');
   });
@@ -52,7 +65,7 @@ describe('Runtime API_BASE dynamic resolution', () => {
     mockWindow.location = new URL('http://127.0.0.1:3000/?apiBase=http%3A%2F%2F127.0.0.1%3A3008');
     const result = getApiBase();
     expect(typeof result).toBe('string');
-    expect(result).toBe('http://127.0.0.1:3008');
+    expect(result).toBe('http://127.0.0.1:3001');
     expect(result).not.toBeInstanceOf(Promise);
   });
 });

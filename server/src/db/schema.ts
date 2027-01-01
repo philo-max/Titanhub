@@ -26,6 +26,10 @@ export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
   username: varchar('username', { length: 32 }).unique().notNull(),
   password: varchar('password', { length: 255 }), // bcrypt hash
+  // 'user' | 'admin' — admins may mutate global plugins in cloud deployments.
+  // Granted via the TITANHUB_ADMIN_USERNAMES / TITANHUB_ADMIN_EMAILS allowlist
+  // (see src/auth/admin.ts); defaults to 'user' for every existing account.
+  role: varchar('role', { length: 16 }).default('user').notNull(),
   avatarUrl: text('avatar_url'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });

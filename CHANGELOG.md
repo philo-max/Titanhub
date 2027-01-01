@@ -2,6 +2,23 @@
 
 All notable changes to **Titanhub** are documented in this file.
 
+## [1.1.8] - Unreleased (Android `1.1.8+33` / Desktop `1.1.8`) — 安全与稳定性更新（草稿）
+
+> 本版不加新功能，专修 v1.1.7 发布后源码审计发现的三个 P0 问题。
+
+### Security
+- **Web API 地址不再可被外部链接篡改（P0）**：`getApiBase()` 移除了 `?apiBase=` URL 参数覆盖（此前还会写入 sessionStorage 在整个会话内持续生效）与 `window.__TITANHUB_API_BASE__` 全局覆盖。API 地址现在只来自可信的 Electron preload 桥接、构建期 `NEXT_PUBLIC_API_URL` 或默认回环地址；桌面端也不再向加载 URL 追加 `apiBase` 查询参数。避免恶意链接把登录凭据、JWT 与同步数据导向攻击者服务器。
+- **云端插件管理改为管理员专属（P0）**：插件的安装/覆盖/启停/删除（含市场安装接口）此前任意登录用户可用，现云端模式下仅管理员可操作，读操作不变。`users` 表新增 `role` 字段（迁移 `0003_add_user_role`）；管理员由环境变量 `TITANHUB_ADMIN_USERNAMES` / `TITANHUB_ADMIN_EMAILS` 名单在注册/登录时授予。桌面本地模式（本机启动令牌）不受影响，仍可管理自己的插件。
+
+### Fixed
+- **Android 正式签名接线（P0）**：release 构建不再写死 debug 签名。存在 CI 环境变量（`ANDROID_KEYSTORE_PATH` 等）或本地 `key.properties` 时使用正式 release 签名，否则回退 debug 并打印醒目警告。新增 `docs/android-signing.md`（密钥生成、GitHub Secrets 配置、CI 接线补丁 `patches/release-android-signing.patch`）。
+
+### Notes
+- **一次性迁移警告**：首个正式签名的 APK 与此前所有 debug 签名构建签名不同，Android 用户需先在旧版里用 WebDAV 同步/导出数据，再卸载旧版、安装新版；此后同一密钥签名的版本可正常覆盖升级。详见 `docs/android-signing.md`。
+- 签名接线已就绪，但正式密钥的生成与 Secrets 配置需由维护者完成（见文档），在此之前 CI 仍会回退 debug 签名并给出警告。
+
+---
+
 ## [1.1.6] - 2026-12-15 (Android `1.1.6+31` / Desktop `1.1.6`)
 
 ### Fixed

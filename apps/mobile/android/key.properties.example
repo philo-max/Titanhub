@@ -1,0 +1,17 @@
+# Titanhub Android release signing — local configuration template.
+#
+# Copy this file to "key.properties" in the same directory (apps/mobile/android/)
+# and fill in your release keystore values. key.properties is git-ignored:
+# NEVER commit real credentials or keystore files to the repository.
+#
+# In CI these values come from environment variables instead
+# (ANDROID_KEYSTORE_PATH / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS /
+# ANDROID_KEY_PASSWORD) — see docs/android-signing.md.
+#
+# If neither key.properties nor the env vars are present, release builds fall
+# back to the debug key with a loud warning; never distribute such APKs.
+
+storePassword=<keystore password>
+keyPassword=<key password>
+keyAlias=<key alias, e.g. titanhub>
+storeFile=<path to the .jks/.keystore file; relative to apps/mobile/android/ or absolute>

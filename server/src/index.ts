@@ -10,6 +10,7 @@ import { adaptKazumi, adaptLNReader, upgradeLegacyLNReaderCode } from '@titanhub
 import { getPlugins, getPlugin, savePlugin, deletePlugin, setPluginActive } from './db/db';
 import { PluginManager } from './plugins/manager';
 import { requireAuth } from './auth/jwt';
+import { requirePluginAdmin } from './auth/admin';
 import {
   initLocalSession,
   isDesktopAuthMode,
@@ -323,8 +324,8 @@ app.get('/api/plugins', async (c) => {
   });
 });
 
-// POST: Install/update a plugin (requires login)
-app.post('/api/plugins', requireAuth, async (c) => {
+// POST: Install/update a plugin (admin only in cloud mode; see auth/admin.ts)
+app.post('/api/plugins', requireAuth, requirePluginAdmin, async (c) => {
   try {
     const body = await c.req.json();
     if (!body.id || !body.name || !body.code || !body.types) {
@@ -347,7 +348,7 @@ app.post('/api/plugins', requireAuth, async (c) => {
 });
 
 // POST: Install an LNReader plugin (auto-wraps with LNReader runtime shim)
-app.post('/api/plugins/lnreader', requireAuth, async (c) => {
+app.post('/api/plugins/lnreader', requireAuth, requirePluginAdmin, async (c) => {
   try {
     const body = await c.req.json();
     if (!body.id || !body.name || !body.source) {
@@ -372,8 +373,8 @@ app.post('/api/plugins/lnreader', requireAuth, async (c) => {
   }
 });
 
-// PATCH: Enable/disable a plugin (requires login)
-app.patch('/api/plugins/:id', requireAuth, async (c) => {
+// PATCH: Enable/disable a plugin (admin only in cloud mode)
+app.patch('/api/plugins/:id', requireAuth, requirePluginAdmin, async (c) => {
   try {
     const id = c.req.param('id');
     const body = await c.req.json();
@@ -391,8 +392,8 @@ app.patch('/api/plugins/:id', requireAuth, async (c) => {
   }
 });
 
-// DELETE: Uninstall a plugin (requires login)
-app.delete('/api/plugins/:id', requireAuth, async (c) => {
+// DELETE: Uninstall a plugin (admin only in cloud mode)
+app.delete('/api/plugins/:id', requireAuth, requirePluginAdmin, async (c) => {
   const id = c.req.param('id');
   const deleted = await deletePlugin(id);
   if (!deleted) {
