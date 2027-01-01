@@ -2,6 +2,58 @@
 
 All notable changes to **Titanhub** are documented in this file.
 
+## [1.1.6] - 2026-12-15 (Android `1.1.6+31` / Desktop `1.1.6`)
+
+### Fixed
+- **小说源配置进源中心**：修复源中心「小说源配置」仍显示「即将支持」的问题，现可查看已安装小说源数量、进入配置页启停内置/自定义小说源、卸载小说源，并可直接粘贴导入 Legado JSON 书源。
+- **网络路由优化**：`MainlandDohProxy` 新增胜出路由缓存（3 分钟 TTL）与 DoH 优选节点记忆；IPv4 优先并在 2.5 秒快速超时后回退，避免黑洞连接长时间挂起；Fake-IP 不可达时自动回落 DoH；启用 `TCP_NODELAY`，降低高延迟出口的握手抖动。
+
+### Notes
+- 本版 GitHub Release 仅提供 Android arm64 APK（`Titanhub-1.1.6-arm64-v8a.apk`）；桌面端版本号同步至 1.1.6，但未发布新的 Windows 安装包（最新 Windows 安装包仍为 1.1.2）。
+
+---
+
+## [1.1.5] - 2026-12-15 (Android `1.1.5+30` / Desktop `1.1.5`)
+
+### Fixed
+- **哔哩轻小说镜像故障切换**：正文页超时无法阅读时，自动在官方镜像（`bilinovel.com` / `w.linovelib.com` / `linovelib.com`）间切换，并补齐 `#acontent` 正文容器解析与完整浏览器请求头。
+
+### Added
+- **新增 4 个 Kazumi 番剧源**：同步上游 KazumiRules 的 cyfz、Fantuan、xzh、zakoway，内置番剧源扩充至 22 个。
+
+### Notes
+- 本版 GitHub Release 仅提供 Android arm64 APK；未发布新的 Windows 安装包。
+
+---
+
+## [1.1.4] - 2026-12-15 (Android `1.1.4+29` / Desktop `1.1.4`)
+
+### Added
+- **首页「换一批」与下拉刷新**：番剧、漫画、轻小说首页均支持真实翻页轮换（Bilibili PGC、Bangumi、MangaDex、哔哩轻小说均支持多批）。
+- **发现榜单扩充**：新增国创榜、完结神作，以及 MangaDex 最新更新/高分佳作/中文汉化、角川文库/MF文库J/异世界等轻小说分类。
+- **题材快捷标签**：三端补齐高频题材标签；免登录漫画源自动前置，并标注需要配置的源。
+- **继续观看**：番剧首页新增基于本地进度的「继续观看」横向进度条（依托 SQLite v4 索引）。
+
+### Notes
+- 本版 GitHub Release 仅提供 Android arm64 APK；未发布新的 Windows 安装包。
+
+---
+
+## [1.1.3] - 2026-12-15 (Android `1.1.3+28` / Desktop `1.1.3`)
+
+### Changed
+- **本地数据库性能**：SQLite/Drift 启用 WAL 模式与性能 Pragmas，Schema 升级至 v4 并新增索引（新增 `getRecentTracking` 查询）。
+- **播放器本地配置**：新增本地配置驱动的播放调优（`LocalPlaybackConfig`），并为 ASS 字幕增加安全边距与字体兜底。
+
+### Fixed
+- **硬解自动降级**：MediaCodec / HEVC Profile 8 / Dolby Vision 硬解失败时自动降级软解。
+- 修复 Windows 跨盘 Kotlin 增量编译报错。
+
+### Notes
+- 本版 GitHub Release 仅提供 Android arm64 APK；未发布新的 Windows 安装包。
+
+---
+
 ## [1.1.2] - 2026-11-22 (Android `1.1.2+27` / Desktop `1.1.2`)
 
 ### Fixed
