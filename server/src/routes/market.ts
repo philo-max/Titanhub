@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { sourceIdentity, withSourceMetadata } from '../sources/identity';
 import { requireAuth } from '../auth/jwt';
+import { requirePluginAdmin } from '../auth/admin';
 import { adaptKazumi, adaptLNReader, adaptVenera, adaptMangayomi } from '@titanhub/plugin-adapter';
 import { getPlugin, savePlugin } from '../db/db';
 import type { MediaType } from '@titanhub/plugin-types';
@@ -65,8 +66,9 @@ market.get('/sources', async (c) => {
   return c.json(catalog);
 });
 
-// POST: Install plugin from market (requires authentication)
-market.post('/install', requireAuth, async (c) => {
+// POST: Install plugin from market (admin only in cloud mode — installs are
+// global plugin writes, same gate as /api/plugins; see auth/admin.ts)
+market.post('/install', requireAuth, requirePluginAdmin, async (c) => {
   try {
     const body = await c.req.json();
     const { id, name, version, sourceType, downloadUrl } = body;

@@ -33,12 +33,12 @@ export function createMainWindow(loadUrl: string, backendUrl?: string): BrowserW
     win.show();
   });
 
-  // Append apiBase query parameter so the frontend client immediately picks it up
-  const targetUrl = backendUrl
-    ? `${loadUrl}${loadUrl.includes('?') ? '&' : '?'}apiBase=${encodeURIComponent(backendUrl)}`
-    : loadUrl;
-
-  void win.loadURL(targetUrl);
+  // The frontend learns the backend URL exclusively from the preload bridge
+  // (window.titanhubDesktop.apiBase, fed by the --api-base additionalArgument
+  // above). We deliberately do NOT append an ?apiBase= query parameter: since
+  // v1.1.8 the web client ignores URL-supplied API bases, because a crafted
+  // link could otherwise redirect credentials to an attacker server.
+  void win.loadURL(loadUrl);
 
   return win;
 }

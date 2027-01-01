@@ -3,7 +3,21 @@ import { Hono } from 'hono';
 import market from './market';
 import { getPlugin, savePlugin } from '../db/db';
 
-vi.mock('../db/db', () => ({ getPlugin: vi.fn(async () => null), savePlugin: vi.fn(async plugin => ({ ...plugin, createdAt: new Date().toISOString() })) }));
+vi.mock('../db/db', () => ({
+  getPlugin: vi.fn(async () => null),
+  savePlugin: vi.fn(async plugin => ({ ...plugin, createdAt: new Date().toISOString() })),
+  // Since v1.1.8 plugin installs are admin-gated (auth/admin.ts); the user
+  // lookup behind the gate resolves the install tests' caller as an admin.
+  db: {
+    select: () => ({
+      from: () => ({
+        where: () => ({
+          limit: async () => [{ username: 'test-user', role: 'admin' }],
+        }),
+      }),
+    }),
+  },
+}));
 
 const app = new Hono();
 app.route('/api/market', market);

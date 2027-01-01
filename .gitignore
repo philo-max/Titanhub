@@ -17,6 +17,13 @@ build/
 # Typescript build cache
 *.tsbuildinfo
 
+# Android release signing — never commit keystores or credentials
+# (apps/mobile/android/.gitignore covers these too; this is belt-and-braces
+# at the repo root — see docs/android-signing.md)
+apps/mobile/android/key.properties
+*.jks
+*.keystore
+
 # Env variables
 .env
 .env.local

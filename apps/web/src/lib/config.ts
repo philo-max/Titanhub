@@ -1,35 +1,26 @@
 /**
  * Retrieve the runtime API base URL.
  * Order of precedence:
- * 1. window.titanhubDesktop.apiBase or window.titanhubDesktop.getApiBase() (Electron IPC / Preload)
- * 2. URL search parameter (?apiBase=...)
- * 3. window.__TITANHUB_API_BASE__ (Global override)
- * 4. process.env.NEXT_PUBLIC_API_URL (Build-time fallback)
- * 5. Fallback 'http://127.0.0.1:3001'
+ * 1. window.titanhubDesktop.apiBase (Electron IPC / preload bridge — injected by
+ *    the desktop main process, which is trusted local code)
+ * 2. process.env.NEXT_PUBLIC_API_URL (build-time fallback)
+ * 3. Fallback 'http://127.0.0.1:3001'
+ *
+ * Security note: the API base is deliberately NOT overridable at runtime by
+ * page-controlled input. Previous versions honoured a `?apiBase=` URL
+ * parameter (persisted into sessionStorage for the whole session) and a
+ * `window.__TITANHUB_API_BASE__` global. A crafted link could therefore point
+ * the app — and with it the user's login credentials, JWT and sync data — at
+ * an attacker-controlled server. Those override paths were removed in v1.1.8;
+ * the only runtime source left is the Electron preload bridge, which page
+ * content cannot forge.
  */
 export function getApiBase(): string {
   if (typeof window !== 'undefined') {
-    // 1. Check window.titanhubDesktop bridge (synchronous string injected by Electron preload)
+    // Check window.titanhubDesktop bridge (synchronous string injected by Electron preload)
     const desktop = (window as any).titanhubDesktop;
     if (desktop && typeof desktop.apiBase === 'string' && desktop.apiBase.length > 0) {
       return desktop.apiBase;
-    }
-
-    // 2. Check URL search parameter
-    try {
-      const urlParams = new URLSearchParams(window.location.search);
-      const param = urlParams.get('apiBase');
-      if (param) {
-        sessionStorage.setItem('titanhub_api_base', param);
-        return param;
-      }
-      const cached = sessionStorage.getItem('titanhub_api_base');
-      if (cached) return cached;
-    } catch {}
-
-    // 3. Global override
-    if ((window as any).__TITANHUB_API_BASE__) {
-      return (window as any).__TITANHUB_API_BASE__;
     }
   }
 
