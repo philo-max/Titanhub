@@ -12,6 +12,7 @@ import {
 } from '@/lib/animations';
 import { ArrowLeft, Play, Calendar, User, Compass, HelpCircle, Loader2, Search, Tv, ChevronRight } from 'lucide-react';
 import { API_BASE, recordMediaView } from '@/lib/config';
+import { cacheMediaInfo } from '@/lib/media-info-cache';
 import { playbackCache } from '@/lib/playbackCache';
 import { cleanTitle } from '@/lib/source-fallback';
 import type { Chapter } from '@titanhub/plugin-types';
@@ -67,6 +68,7 @@ export default function AnimeDetailPage({ params }: { params: Promise<Params> })
           throw new Error(detailData.error);
         }
         setDetail(detailData.detail);
+        cacheMediaInfo({ mediaType: 'anime', pluginId, mediaId }, { title: detailData.detail.title, cover: detailData.detail.cover });
 
         // Check if this plugin provides video playback
         const pluginsRes = await fetch(`${API_BASE}/api/plugins`);

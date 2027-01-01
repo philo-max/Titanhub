@@ -148,7 +148,7 @@ export default function SmartImage({
       <img
         src={src}
         alt={alt}
-        className={className}
+        className={fill ? `absolute inset-0 h-full w-full object-cover ${className ?? ''}` : className}
         loading="lazy"
         decoding="async"
         onError={() => setFailedSrc(src)}

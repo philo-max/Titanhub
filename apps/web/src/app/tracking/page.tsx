@@ -8,6 +8,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useSyncStore, TrackingLog, mediaKey } from '@/stores/syncStore';
 import { useLocalSessionStore } from '@/stores/localSessionStore';
 import { API_BASE } from '@/lib/config';
+import { cacheMediaInfo, getAllCachedMediaInfo } from '@/lib/media-info-cache';
 
 interface DetailInfo {
   title: string;
@@ -53,27 +54,35 @@ export default function TrackingPage() {
     Promise.all([pullTracking(), pullFavorites()]).catch(() => undefined).finally(() => setLoading(false));
   }, [user, localStatus, pullTracking, pullFavorites]);
 
+  // Render title/cover snapshots cached from earlier browsing first, so the
+  // bookshelf stays readable even when a source is unavailable.
   useEffect(() => {
-    const pairs = new Map<string, { pluginId: string; mediaId: string }>();
+    const cached = getAllCachedMediaInfo();
+    if (Object.keys(cached).length > 0) {
+      setDetails((prev) => ({ ...cached, ...prev }));
+    }
+  }, []);
+
+  useEffect(() => {
+    const pairs = new Map<string, { pluginId: string; mediaId: string; mediaType: TrackingLog['mediaType'] }>();
     for (const entry of [...trackingList, ...favoritesList]) {
       pairs.set(mediaKey(entry), entry);
     }
 
-    pairs.forEach(({ pluginId, mediaId }, key) => {
+    pairs.forEach(({ pluginId, mediaId, mediaType }, key) => {
       fetch(`${API_BASE}/api/plugins/${pluginId}/detail/${mediaId}`)
         .then((r) => r.json())
         .then((data) => {
           if (data.detail) {
-            setDetails((prev) => {
-              if (prev[key]) return prev; // Already fetched, skip update
-              return {
-                ...prev,
-                [key]: { title: data.detail.title, cover: data.detail.cover },
-              };
-            });
+            const info = { title: data.detail.title, cover: data.detail.cover };
+            cacheMediaInfo({ mediaType, pluginId, mediaId }, info);
+            setDetails((prev) => ({ ...prev, [key]: info }));
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          // Source unavailable: keep the cached snapshot (or the placeholder
+          // fallback in render) instead of blanking the card.
+        });
     });
   }, [trackingList, favoritesList]);
 
@@ -113,7 +122,7 @@ export default function TrackingPage() {
           我的追踪
         </h1>
 
-        {syncError || sessionError ? (
+        {(syncError || sessionError) && (
           <div role="alert" className="mb-6 text-sm text-rose-400">
             {syncError || sessionError}
             <button className="ml-3 text-primary" onClick={() => {
@@ -121,7 +130,9 @@ export default function TrackingPage() {
               Promise.all([pullTracking(), pullFavorites()]).catch(() => undefined).finally(() => setLoading(false));
             }}>重试</button>
           </div>
-        ) : loading || localStatus === 'loading' ? (
+        )}
+
+        {loading && trackingList.length === 0 ? (
           <div className="flex items-center justify-center py-24 text-textSecondary">
             <Loader2 className="h-6 w-6 animate-spin mr-2" />
             <span className="text-sm">{localStatus === 'ready' ? '正在读取本地资料...' : '正在同步云端进度...'}</span>
@@ -140,11 +151,8 @@ export default function TrackingPage() {
                   href={resumeHref(log)}
                   className="group flex items-center gap-4 p-4 rounded-2xl bg-surface border border-border hover:border-primary/40 hover:bg-surfaceLight transition"
                 >
-                  <div className="h-20 w-14 rounded-lg overflow-hidden bg-surfaceLight flex-shrink-0">
-                    {info?.cover && (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <SmartImage src={info.cover || ''} alt="" fill sizes="48px" className="object-cover" />
-                    )}
+                  <div className="relative h-20 w-14 rounded-lg overflow-hidden bg-surfaceLight flex-shrink-0">
+                    <SmartImage src={info?.cover || ''} alt="" fill sizes="48px" className="object-cover" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold truncate group-hover:text-primary transition-colors">
@@ -172,10 +180,17 @@ export default function TrackingPage() {
           <Heart className="h-5 w-5 text-rose-400 mr-2" />
           我的收藏 ({favoritesList.length})
         </h2>
-        {syncError || loading || localStatus === 'loading' || localStatus === 'error' ? null : favoritesList.length === 0 ? (
-          <div className="text-center py-10 text-textSecondary text-sm border border-border rounded-2xl bg-surface/40">
-            暂无收藏内容。
-          </div>
+        {favoritesList.length === 0 ? (
+          loading || localStatus === 'loading' ? (
+            <div className="flex items-center justify-center py-10 text-textSecondary">
+              <Loader2 className="h-5 w-5 animate-spin mr-2" />
+              <span className="text-sm">正在读取收藏...</span>
+            </div>
+          ) : (
+            <div className="text-center py-10 text-textSecondary text-sm border border-border rounded-2xl bg-surface/40">
+              暂无收藏内容。
+            </div>
+          )
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-4">
             {favoritesList.map((fav) => {
@@ -186,16 +201,14 @@ export default function TrackingPage() {
                   href={`/${fav.mediaType}/${fav.pluginId}/${fav.mediaId}`}
                   className="group"
                 >
-                  <div className="aspect-[2/3] rounded-xl overflow-hidden bg-surface border border-border group-hover:border-primary/40 transition">
-                    {info?.cover && (
-                      <SmartImage
-                        src={info.cover}
-                        alt=""
-                        fill
-                        sizes="96px"
-                        className="object-cover group-hover:scale-105 transition duration-500"
-                      />
-                    )}
+                  <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-surface border border-border group-hover:border-primary/40 transition">
+                    <SmartImage
+                      src={info?.cover || ''}
+                      alt=""
+                      fill
+                      sizes="96px"
+                      className="object-cover group-hover:scale-105 transition duration-500"
+                    />
                   </div>
                   <p className="text-xs font-medium truncate mt-2 text-textSecondary group-hover:text-textPrimary transition-colors">
                     {info?.title || fav.mediaId}

@@ -11,6 +11,7 @@ import {
 } from '@/lib/animations';
 import { ArrowLeft, BookOpen, Calendar, User, HelpCircle, Loader2 } from 'lucide-react';
 import { API_BASE, recordMediaView } from '@/lib/config';
+import { cacheMediaInfo } from '@/lib/media-info-cache';
 
 interface Params {
   pluginId: string;
@@ -57,6 +58,7 @@ export default function NovelDetailPage({ params }: { params: Promise<Params> })
           throw new Error(detailData.error);
         }
         setDetail(detailData.detail);
+        cacheMediaInfo({ mediaType: 'novel', pluginId, mediaId }, { title: detailData.detail.title, cover: detailData.detail.cover });
         if (viewRecordedRef.current !== mediaId) {
           viewRecordedRef.current = mediaId;
           recordMediaView({
