@@ -146,6 +146,37 @@ describe('prepareStandalone', () => {
     expect(leftoverLinks).toEqual([]);
   });
 
+  it('hoists dependencies into the app node_modules when appRelativeDir is given', () => {
+    const { root, repo, standalone } = createNextStandaloneFixture();
+    const output = path.join(root, 'standalone');
+
+    prepareStandalone({ sourceDir: standalone, outputDir: output, tracingRoot: repo, appRelativeDir: 'apps/web' });
+
+    // No top-level node_modules: electron-builder 26 drops it from
+    // extraResources copies, which broke the packaged desktop app.
+    expect(fs.existsSync(path.join(output, 'node_modules'))).toBe(false);
+    expect(fs.existsSync(path.join(output, 'apps/web/node_modules/next/package.json'))).toBe(true);
+    expect(findLinks(output)).toEqual([]);
+
+    const installRoot = makeTempRoot('titanhub 隔离 安装-');
+    const installed = path.join(installRoot, 'resources/apps/web/standalone');
+    copyDereferenced(output, installed);
+    fs.rmSync(root, { recursive: true, force: true });
+
+    const serverDir = path.join(installed, 'apps/web');
+    const result = spawnSync(process.execPath, [path.join(serverDir, 'server.js')], {
+      cwd: serverDir,
+      env: cleanEnv(),
+      encoding: 'utf8',
+    });
+
+    expect(result.stderr).toBe('');
+    expect(JSON.parse(result.stdout)).toEqual({
+      next: { styled: '5.1.6', env: '@next/env', dep: 2 },
+      appDep: 1,
+    });
+  });
+
   it('rejects links that escape the tracing root', () => {
     const { root, repo, standalone } = createNextStandaloneFixture();
     const outside = makeTempRoot('titanhub outside-');

@@ -37,7 +37,7 @@ function nodeModulesChain(start, stop) {
   }
 }
 
-function prepareStandalone({ sourceDir, outputDir, tracingRoot }) {
+function prepareStandalone({ sourceDir, outputDir, tracingRoot, appRelativeDir }) {
   const resolveReal = createLinkResolver(sourceDir, tracingRoot);
 
   function copyTree(from, to) {
@@ -83,7 +83,16 @@ function prepareStandalone({ sourceDir, outputDir, tracingRoot }) {
   }
 
   const placed = new Map();
-  const rootNodeModules = path.join(outputDir, 'node_modules');
+  // Hoist shared dependencies into the app directory's node_modules, not the
+  // standalone root. electron-builder 26 (app-builder-lib's createFilter)
+  // unconditionally filters out a top-level `node_modules` entry when copying
+  // extraResources, which silently dropped every hoisted dependency from the
+  // packaged app (server.js then fails with "Cannot find module 'next'").
+  // Node resolves the app dir's node_modules first from server.js anyway, so
+  // the tree stays self-contained and relocatable.
+  const rootNodeModules = appRelativeDir
+    ? path.join(outputDir, appRelativeDir, 'node_modules')
+    : path.join(outputDir, 'node_modules');
 
   function findPlaced(ownerDest, name) {
     for (const nodeModulesDir of nodeModulesChain(ownerDest, outputDir)) {
@@ -144,7 +153,7 @@ function main() {
   }
   fs.rmSync(outputDir, { recursive: true, force: true });
 
-  prepareStandalone({ sourceDir, outputDir, tracingRoot });
+  prepareStandalone({ sourceDir, outputDir, tracingRoot, appRelativeDir: requiredServerFiles.relativeAppDir });
   if (fs.existsSync(path.join(webDir, '.next/static'))) {
     copyPlain(path.join(webDir, '.next/static'), path.join(appOutputDir, '.next/static'));
   }
