@@ -60,17 +60,31 @@ Web 端内容卡片实现了 144Hz 锁帧的 GPU 加速 3D 悬停倾斜效果（
 
 内置弹幕路由（`/danmaku`），支持弹幕获取、发送和增强过滤。
 
-## 📥 客户端下载与使用指南 (v1.0.8)
+## 📥 客户端下载与使用指南 (v1.1.6)
 
-已发布的 [Titanhub v1.0.8](https://github.com/philo-max/Titanhub/releases/tag/v1.0.8) 提供 **Windows x64 Electron 安装包**，包含手绘拟人 Logo 与视频快捷键：
+当前最新版本为 [Titanhub v1.1.6](https://github.com/philo-max/Titanhub/releases/tag/v1.1.6)（Android `1.1.6+31`），提供 **Android arm64 APK**：
 
-1. 下载 [Titanhub-Setup-1.0.8-x64.exe](https://github.com/philo-max/Titanhub/releases/download/v1.0.8/Titanhub-Setup-1.0.8-x64.exe)。
-2. 如已运行旧版，先正常退出程序，再运行安装向导；支持选择安装目录、创建快捷方式和系统卸载。
-3. 安装后直接打开，无需注册、安装 Node.js/PostgreSQL 或手动启动后端，即可使用本地收藏与观看、阅读进度。
+1. 下载 [Titanhub-1.1.6-arm64-v8a.apk](https://github.com/philo-max/Titanhub/releases/download/v1.1.6/Titanhub-1.1.6-arm64-v8a.apk)。
+2. 在 Android 设备上直接安装即可，无需注册、无需连接电脑，收藏与观看、阅读进度保存在本机。
+3. 1.1.3 ~ 1.1.6 各版 Release 均只提供 Android APK，完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+
+**Windows 桌面端**最新安装包为 v1.1.2 的 [Titanhub-Setup-1.1.2-x64.exe](https://github.com/philo-max/Titanhub/releases/download/v1.1.2/Titanhub-Setup-1.1.2-x64.exe)（1.1.3 起桌面端版本号随版同步，但未再发布新安装包）：
+
+1. 如已运行旧版，先正常退出程序，再运行安装向导；支持选择安装目录、创建快捷方式和系统卸载。
+2. 安装后直接打开，无需注册、安装 Node.js/PostgreSQL 或手动启动后端，即可使用本地收藏与观看、阅读进度。
 
 播放页支持：空格播放/暂停、左右键快退/快进 5 秒、上下键调节音量 5%、M 静音、F 全屏。输入弹幕时不会触发播放器快捷键。
 
-Android、iOS 与 Flutter Windows 是独立构建目标，**v1.0.8 未提供这些平台的附件**。需要自行构建时，请参阅下方开发说明；后续下载以 [Releases](https://github.com/philo-max/Titanhub/releases) 实际附件为准。
+iOS 与 Flutter Windows 是独立构建目标，目前未提供发布附件。需要自行构建时，请参阅下方开发说明；后续下载以 [Releases](https://github.com/philo-max/Titanhub/releases) 实际附件为准。
+
+### 1.1.6 更新说明（Android `1.1.6+31`）
+
+完整变更见 [CHANGELOG.md](CHANGELOG.md)，1.1.3 ~ 1.1.6 核心更新如下：
+
+- **小说源配置进源中心（1.1.6）**：可启停、卸载内置/自定义小说源，并直接粘贴导入 Legado JSON 书源；网络路由新增胜出路由缓存、IPv4 优先快速回退与 `TCP_NODELAY`。
+- **轻小说镜像故障切换（1.1.5）**：哔哩轻小说正文超时自动切换官方镜像；新增 4 个 Kazumi 番剧源，内置番剧源扩充至 22 个。
+- **首页换一批与继续观看（1.1.4）**：番剧/漫画/轻小说首页支持真实翻页轮换与下拉刷新，发现榜单扩充，番剧首页新增「继续观看」进度条。
+- **数据库与播放性能（1.1.3）**：SQLite WAL 与 v4 索引、本地播放配置、硬解失败自动降级软解。
 
 ### 1.1.2 更新说明（Android `1.1.2+27` / Desktop `1.1.2`）
 
@@ -119,7 +133,7 @@ flutter build apk --release
 
 ## Windows 本地资料与可选 WebDAV
 
-Windows 新安装或旧版升级请使用已发布的 **1.0.8** 安装包。升级前先正常退出旧程序，无需清空本地资料；默认卸载也会保留用户资料。
+Windows 新安装或旧版升级请使用已发布的 **1.1.2** 安装包（目前最新的 Windows 安装包）。升级前先正常退出旧程序，无需清空本地资料；默认卸载也会保留用户资料。
 
 首页、搜索和排行推荐已排除内置演示来源；部分来源失败时仍显示有效结果，可展开查看失败来源。Bangumi 提供番剧资料，不提供视频播放源，其他来源的播放和阅读能力仍需逐个适配、验证。来源可用性受站点规则与网络环境影响，搜索到内容不代表一定可以播放或阅读。
 
