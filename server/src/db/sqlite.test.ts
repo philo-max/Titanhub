@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -79,6 +79,32 @@ describe('SQLite Data Layer & Migrations (Task 2.1)', () => {
     expect(sqliteGetPlugins(storage).length).toBe(0);
 
     storage.close();
+  });
+
+  it('rolls back plugin writes when atomic disk persistence fails', async () => {
+    const dbPath = path.join(tmpDir, 'rollback.db');
+    const storage = await SqliteStorage.open({ dbPath });
+    runMigrations(storage);
+    const plugin = {
+      id: 'durable-plugin', name: 'Old name', version: '1', types: ['anime'],
+      code: 'old-code', isActive: true,
+    };
+    sqliteSavePlugin(storage, plugin);
+    vi.spyOn(storage, 'persist').mockImplementationOnce(() => { throw new Error('disk unavailable'); });
+    expect(() => sqliteSavePlugin(storage, { ...plugin, name: 'Ghost update' })).toThrow('disk unavailable');
+    expect(sqliteGetPlugin(storage, plugin.id)?.name).toBe('Old name');
+    vi.spyOn(storage, 'persist').mockImplementationOnce(() => { throw new Error('disk unavailable'); });
+    expect(() => sqliteSavePlugin(storage, { ...plugin, id: 'ghost' })).toThrow('disk unavailable');
+    expect(sqliteGetPlugin(storage, 'ghost')).toBeNull();
+    // A later unrelated successful write must not accidentally persist either
+    // failed mutation. Verify via a fresh database instance.
+    sqliteSavePlugin(storage, { ...plugin, id: 'other' });
+    storage.close();
+    const reopened = await SqliteStorage.open({ dbPath });
+    expect(sqliteGetPlugin(reopened, plugin.id)?.name).toBe('Old name');
+    expect(sqliteGetPlugin(reopened, 'ghost')).toBeNull();
+    expect(sqliteGetPlugin(reopened, 'other')?.name).toBe('Old name');
+    reopened.close();
   });
 
   it('Test 2: Persistence Across Restart - preserves custom plugins and user toggle states', async () => {

@@ -21,7 +21,7 @@ describe('playbackCache unit tests', () => {
     expect(data).toBeNull();
   });
 
-  it('should trigger fetch calls concurrently and store results in cache on prefetch', async () => {
+  it('should prefetch video only; comments remain fresh on playback', async () => {
     const mockVideos = { videos: [{ quality: '1080P', url: 'http://example.com/1080.mp4' }] };
     const mockComments = { comments: [{ id: '1', text: 'nice', time: 1.5, color: '#fff' }] };
 
@@ -43,13 +43,13 @@ describe('playbackCache unit tests', () => {
 
     await playbackCache.prefetch('plugin-1', 'media-1', 'chapter-1', 'anime');
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     
     // Retrieve from cache
     const cached = playbackCache.get('plugin-1', 'chapter-1');
     expect(cached).not.toBeNull();
     expect(cached?.sources).toEqual(mockVideos.videos);
-    expect(cached?.comments).toEqual(mockComments.comments);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/danmaku/"))).toBe(false);
 
     vi.unstubAllGlobals();
   });

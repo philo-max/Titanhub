@@ -14,16 +14,9 @@ import { isDesktopAuthMode } from './local-session';
  * for everyone. Reads stay available to any logged-in user; writes now
  * require an admin.
  *
- * Who is an admin?
- * - Accounts whose `users.role` is 'admin', and
- * - accounts whose username appears in the operator allowlist env vars
- *   TITANHUB_ADMIN_USERNAMES or TITANHUB_ADMIN_EMAILS (comma-separated,
- *   case-insensitive). Titanhub accounts are username-based (there is no
- *   email column), so both variables list *usernames*; the EMAILS name is
- *   accepted as an alias for operators who think in those terms. Matching
- *   accounts are promoted to role='admin' at register/login time
- *   (see routes/auth.ts), and the allowlist is also honoured directly here
- *   so a freshly listed account works even before its next login.
+ * Cloud admin roles are assigned out of band by a trusted operator. A public
+ * registration username is not proof of identity, even if it matches a
+ * previously configured username or email. Never authorize by such a name.
  *
  * Desktop mode: when the server runs as the desktop app's local backend
  * (TITANHUB_DESKTOP=1), requests already carry the local launch capability
@@ -34,35 +27,14 @@ import { isDesktopAuthMode } from './local-session';
 
 type AuthEnv = { Variables: { userId: string } };
 
-export function adminAllowlist(env: NodeJS.ProcessEnv = process.env): Set<string> {
-  const names = new Set<string>();
-  for (const key of ['TITANHUB_ADMIN_USERNAMES', 'TITANHUB_ADMIN_EMAILS']) {
-    const raw = env[key];
-    if (!raw) continue;
-    for (const part of raw.split(',')) {
-      const name = part.trim().toLowerCase();
-      if (name) names.add(name);
-    }
-  }
-  return names;
-}
-
-export function isAdminUsername(
-  username: string | null | undefined,
-  env: NodeJS.ProcessEnv = process.env
-): boolean {
-  if (!username) return false;
-  return adminAllowlist(env).has(username.trim().toLowerCase());
-}
-
 export async function isAdminUser(userId: string): Promise<boolean> {
   const [user] = await db
-    .select({ username: users.username, role: users.role })
+    .select({ role: users.role })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
   if (!user) return false;
-  return user.role === 'admin' || isAdminUsername(user.username);
+  return user.role === 'admin';
 }
 
 /**

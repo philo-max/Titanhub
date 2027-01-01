@@ -1,7 +1,7 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from './schema';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import {
   getSqliteStorage,
   sqliteGetPlugins,
@@ -51,39 +51,31 @@ export interface DBPlugin {
 // Memory cache for plugins to prevent database queries on every sandbox method execution
 const pluginCache = new Map<string, DBPlugin>();
 let isCacheLoaded = false;
+let cacheLoad: Promise<void> | null = null;
 
 async function ensureCacheLoaded() {
   if (isCacheLoaded) return;
+  if (cacheLoad) return cacheLoad;
 
-  if (isDesktopDb()) {
+  cacheLoad = (async () => {
     try {
-      const storage = await getSqliteStorage();
-      const rows = sqliteGetPlugins(storage);
+      const rows: DBPlugin[] = isDesktopDb()
+        ? sqliteGetPlugins(await getSqliteStorage())
+        : (await db.select().from(schema.plugins)).map(mapToDBPlugin);
       pluginCache.clear();
-      for (const plugin of rows) {
-        pluginCache.set(plugin.id, plugin as DBPlugin);
-      }
+      for (const plugin of rows) pluginCache.set(plugin.id, plugin);
       isCacheLoaded = true;
-      console.log(`[PluginCache] (SQLite) Loaded ${pluginCache.size} plugins into memory.`);
-    } catch (err: any) {
-      isCacheLoaded = true;
-      console.warn('[PluginCache] SQLite unreachable; running in memory fallback mode.', err);
+      console.log(`[PluginCache] Loaded ${pluginCache.size} persisted plugins.`);
+    } catch (error) {
+      // Never mark an unsuccessful initial read as loaded. A later request
+      // may retry when the database recovers; no synthetic success.
+      throw new Error('Plugin storage is unavailable.', { cause: error });
     }
-    return;
-  }
-
+  })();
   try {
-    const rows = await db.select().from(schema.plugins);
-    pluginCache.clear();
-    for (const row of rows) {
-      const plugin = mapToDBPlugin(row);
-      pluginCache.set(plugin.id, plugin);
-    }
-    isCacheLoaded = true;
-    console.log(`[PluginCache] Loaded ${pluginCache.size} plugins into memory.`);
-  } catch (err: any) {
-    isCacheLoaded = true;
-    console.warn('[PluginCache] Database unreachable; running in memory fallback mode.');
+    await cacheLoad;
+  } finally {
+    cacheLoad = null;
   }
 }
 
@@ -117,96 +109,56 @@ export async function getPlugin(id: string): Promise<DBPlugin | null> {
 export async function savePlugin(
   plugin: Omit<DBPlugin, 'createdAt'> & { id?: string }
 ): Promise<DBPlugin> {
+  await ensureCacheLoaded();
   const typesString = plugin.types ? plugin.types.join(',') : '';
   const identifier = plugin.identifier || plugin.id || 'unknown';
 
-  const existing = await getPlugin(identifier);
-  const memPlugin: DBPlugin = {
-    id: identifier,
-    identifier,
-    name: plugin.name,
-    version: plugin.version || '1.0.0',
-    types: plugin.types || [],
-    author: plugin.author,
-    code: plugin.code,
-    isBuiltin: plugin.isBuiltin,
-    installCount: plugin.installCount,
-    isActive:
-      plugin.isBuiltin && existing?.isBuiltin
-        ? existing.isActive
-        : plugin.isActive !== undefined
-        ? plugin.isActive
-        : true,
-    createdAt: new Date().toISOString(),
-  };
-
-  if (isDesktopDb()) {
-    try {
+  try {
+    if (isDesktopDb()) {
       const storage = await getSqliteStorage();
       const saved = sqliteSavePlugin(storage, plugin);
-      pluginCache.set(saved.id, saved as DBPlugin);
-      return saved as DBPlugin;
-    } catch (err) {
-      console.error('[PluginCache] Failed to save plugin to SQLite:', err);
-      pluginCache.set(memPlugin.id, memPlugin);
-      return memPlugin;
-    }
-  }
-
-  try {
-    let savedRow: typeof schema.plugins.$inferSelect;
-
-    if (existing) {
-      if (
-        plugin.isBuiltin &&
-        existing.isBuiltin &&
-        plugin.version === existing.version &&
-        plugin.code === existing.code
-      ) {
-        return existing;
-      }
-
-      const updated = await db
-        .update(schema.plugins)
-        .set({
-          name: plugin.name,
-          version: plugin.version,
-          types: typesString,
-          author: plugin.author,
-          code: plugin.code,
-          isActive: plugin.isBuiltin && existing.isBuiltin ? existing.isActive : plugin.isActive,
-          isBuiltin: plugin.isBuiltin,
-          installCount: plugin.installCount,
-        })
-        .where(eq(schema.plugins.identifier, identifier))
-        .returning();
-      savedRow = updated[0];
-    } else {
-      const inserted = await db
-        .insert(schema.plugins)
-        .values({
-          identifier: identifier,
-          name: plugin.name,
-          version: plugin.version || '1.0.0',
-          types: typesString,
-          author: plugin.author,
-          code: plugin.code,
-          isActive: plugin.isActive !== undefined ? plugin.isActive : true,
-          isBuiltin: plugin.isBuiltin || false,
-          installCount: plugin.installCount || 0,
-        })
-        .returning();
-      savedRow = inserted[0];
+      pluginCache.set(saved.id, saved);
+      return saved;
     }
 
-    const saved = mapToDBPlugin(savedRow);
+    // Use the durable database as the source of truth, not cache contents.
+    // The unique identifier makes concurrent installs an atomic upsert.
+    const [row] = await db.insert(schema.plugins).values({
+      identifier,
+      name: plugin.name,
+      version: plugin.version || '1.0.0',
+      types: typesString,
+      author: plugin.author,
+      code: plugin.code,
+      isActive: plugin.isActive ?? true,
+      isBuiltin: plugin.isBuiltin ?? false,
+      installCount: plugin.installCount ?? 0,
+    }).onConflictDoUpdate({
+      target: schema.plugins.identifier,
+      set: {
+        name: plugin.name,
+        version: plugin.version || '1.0.0',
+        types: typesString,
+        author: plugin.author,
+        code: plugin.code,
+        // Re-seeding a built-in source must not enable one disabled by a user.
+        isActive: plugin.isBuiltin
+          ? sql`CASE WHEN ${schema.plugins.isBuiltin} THEN ${schema.plugins.isActive} ELSE EXCLUDED.is_active END`
+          : plugin.isActive ?? true,
+        isBuiltin: plugin.isBuiltin,
+        installCount: plugin.installCount,
+      },
+    }).returning();
+    if (!row) throw new Error('No persisted plugin returned.');
+    const saved = mapToDBPlugin(row);
     pluginCache.set(saved.id, saved);
     return saved;
-  } catch (_err) {
-    // Database unreachable; maintain in-memory plugin cache
-    pluginCache.set(memPlugin.id, memPlugin);
-    return memPlugin;
+  } catch (error) {
+    // Callers must receive a failure, and the previous durable cache must
+    // stay intact; runtime-only plugins would disappear on restart.
+    throw new Error('Plugin could not be durably saved.', { cause: error });
   }
+
 }
 
 export async function setPluginActive(id: string, isActive: boolean): Promise<DBPlugin | null> {

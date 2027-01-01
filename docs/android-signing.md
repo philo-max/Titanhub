@@ -65,36 +65,48 @@ base64 -i titanhub-release.jks     # macOS (then remove newlines)
 
 ## 3. CI wiring
 
-The `Build Android APK` job in `.github/workflows/release.yml` needs two
-additions (kept as `patches/release-android-signing.patch` in this repo
-because the automation account lacks the workflows permission to edit
-workflow files directly — apply it from the GitHub web UI or a full-access
-clone):
+The `Build Android APK` job in `.github/workflows/release.yml` has a
+fail-closed release path:
 
-1. A **Prepare Android release signing** step (after Set up Flutter) that
-   decodes `ANDROID_KEYSTORE_BASE64` into `$RUNNER_TEMP/titanhub-release.jks`
-   and exports `ANDROID_KEYSTORE_PATH` via `$GITHUB_ENV`. If the secret is
-   unset it prints a `::warning::` and the build falls back to debug signing
-   instead of failing, so forks without secrets still build.
-2. The **Build APK** step receives `ANDROID_KEYSTORE_PASSWORD`,
-   `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` from secrets as step env.
+- A **pushed version tag** (`v*`) must supply all four GitHub Actions secrets.
+  Missing or invalid input fails the job before a release can be published.
+- The build uses the release keystore only on that tag path. `apksigner verify`
+  checks the exact `app-release.apk`, and its signer SHA-256 digest must equal
+  the certificate exported from the configured key. The temporary keystore is
+  removed even when a later step fails.
+- Pull requests, `master` pushes and manual workflow runs use debug-signed
+  **test-only** artifacts without release secrets. Never distribute those APKs;
+  they cannot update a release-signed install. Manual runs on tags also do not
+  publish.
+
+The older `patches/release-android-signing.patch` is a historical wiring draft;
+its missing-secret fallback is superseded by the fail-closed workflow. Do not
+reapply it over the current workflow.
 
 ## 4. One-time migration warning for existing users ⚠️
 
-The first release-signed APK (v1.1.8) has a **different signature from every
-previously published build** (which were all debug-signed, each with a
-different throwaway key). Android will refuse to install it over an existing
-Titanhub install. Existing users must therefore, **once**:
+The first release-signed APK (planned v1.1.8) is expected to have a
+different certificate from the previous debug-signed APKs; compare actual
+certificates before distribution. Android refuses an in-place update when
+signatures differ.
 
-1. Open Titanhub and **export / sync their data first** (WebDAV sync in
-   Settings) — uninstalling deletes all local data (library, progress,
-   downloads, plugin configuration).
-2. Uninstall the old app.
-3. Install the v1.1.8 APK.
+**Do not uninstall merely to try an update.** First verify WebDAV sync on
+the old app and confirm that a second device can read the expected favorites
+and progress. WebDAV does not back up plugin configuration, credentials,
+downloaded media or all preferences. If those matter, retain the old
+installation until a tested export/restore path exists. Do not claim that
+WebDAV restores every piece of local data.
 
-From v1.1.8 onward, as long as the same release keystore is used, updates
-install in place normally. Announce this prominently in the v1.1.8 release
-notes.
+After confirming a recoverable backup, users whose signatures differ may
+choose to uninstall the old app, install the release-signed APK, configure
+their WebDAV connection and restore the verified records. If their
+certificates already match, use the normal in-place update instead.
+
+For each following release, compare the new APK signer SHA-256 with the
+previous official APK and a separately recorded public certificate
+fingerprint. The CI key-to-APK comparison alone cannot detect deliberate or
+accidental keystore replacement. Keep the private key and passwords offline,
+never send them in chat, and announce the verified migration steps prominently.
 
 ## 5. Local release build
 
@@ -107,7 +119,7 @@ cd apps/mobile && flutter build apk --release
 Verify any built APK's certificate before distributing:
 
 ```bash
-keytool -printcert -jarfile app-release.apk   # or: apksigner verify --print-certs app-release.apk
+apksigner verify --print-certs app-release.apk
 ```
 
 The certificate fingerprint must match the release keystore's — and must be

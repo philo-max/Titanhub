@@ -4,18 +4,39 @@ All notable changes to **Titanhub** are documented in this file.
 
 ## [1.1.8] - Unreleased (Android `1.1.8+33` / Desktop `1.1.8`) — 安全与稳定性更新（草稿）
 
-> 本版不加新功能，专修 v1.1.7 发布后源码审计发现的三个 P0 问题。
+> 本版聚焦 v1.1.7 发布后源码审计的安全和稳定性问题。
 
 ### Security
 - **Web API 地址不再可被外部链接篡改（P0）**：`getApiBase()` 移除了 `?apiBase=` URL 参数覆盖（此前还会写入 sessionStorage 在整个会话内持续生效）与 `window.__TITANHUB_API_BASE__` 全局覆盖。API 地址现在只来自可信的 Electron preload 桥接、构建期 `NEXT_PUBLIC_API_URL` 或默认回环地址；桌面端也不再向加载 URL 追加 `apiBase` 查询参数。避免恶意链接把登录凭据、JWT 与同步数据导向攻击者服务器。
-- **云端插件管理改为管理员专属（P0）**：插件的安装/覆盖/启停/删除（含市场安装接口）此前任意登录用户可用，现云端模式下仅管理员可操作，读操作不变。`users` 表新增 `role` 字段（迁移 `0003_add_user_role`）；管理员由环境变量 `TITANHUB_ADMIN_USERNAMES` / `TITANHUB_ADMIN_EMAILS` 名单在注册/登录时授予。桌面本地模式（本机启动令牌）不受影响，仍可管理自己的插件。
+- **云端插件管理改为管理员专属（P0）**：插件的安装/覆盖/启停/删除（含市场安装接口）此前任意登录用户可用，现云端模式下仅管理员可操作，读操作不变。`users` 表新增 `role` 字段（迁移 `0003_add_user_role`）；管理员由可信维护者根据已核验用户 UUID 在数据库中赋予；公开注册不会凭用户名提升权限。桌面本地模式（本机启动令牌）不受影响，仍可管理自己的插件。
 
 ### Fixed
-- **Android 正式签名接线（P0）**：release 构建不再写死 debug 签名。存在 CI 环境变量（`ANDROID_KEYSTORE_PATH` 等）或本地 `key.properties` 时使用正式 release 签名，否则回退 debug 并打印醒目警告。新增 `docs/android-signing.md`（密钥生成、GitHub Secrets 配置、CI 接线补丁 `patches/release-android-signing.patch`）。
+- **Android 正式签名接线（P0）**：release 构建不再写死 debug 签名。存在 CI 环境变量（`ANDROID_KEYSTORE_PATH` 等）或本地 `key.properties` 时使用正式 release 签名，否则回退 debug 并打印醒目警告。新增 `docs/android-signing.md`（密钥生成、GitHub Secrets 配置与升级迁移）。正式标签发布不得降级为测试签名。
+
+### Stability / engineering
+- 云端同步使用来源、类型、作品及用户的完整标识，旧重复数据保留恢复记录；插件保存失败不再返回假成功。
+- 桌面弹幕使用本地 SQLite，历史模拟弹幕从展示和统计中排除；前端等待写入确认。
+- Docker 自动迁移与健康检查、PR/Flutter 测试门槛及 Android 正式标签签名失败关闭。
+- 官网源码、实际发布下载链接及第三方许可边界整理。未经授权验证的规则仍为正式发布阻塞。
 
 ### Notes
-- **一次性迁移警告**：首个正式签名的 APK 与此前所有 debug 签名构建签名不同，Android 用户需先在旧版里用 WebDAV 同步/导出数据，再卸载旧版、安装新版；此后同一密钥签名的版本可正常覆盖升级。详见 `docs/android-signing.md`。
-- 签名接线已就绪，但正式密钥的生成与 Secrets 配置需由维护者完成（见文档），在此之前 CI 仍会回退 debug 签名并给出警告。
+- **一次性迁移警告**：首个正式签名的 APK 与此前所有 debug 签名构建签名不同，Android 用户需先在旧版 WebDAV 同步并验证可恢复；插件配置、下载、凭据无法通过 WebDAV 备份，不能假设卸载后都能恢复。确认备份后再决定是否卸载旧版、安装新版；此后同一密钥签名的版本可正常覆盖升级。详见 `docs/android-signing.md`。
+- 正式包证书与覆盖升级尚需验证；不得在验证完成前把草稿称为已正式发布。
+
+---
+
+## [1.1.7] - 2027-01-01 (Android `1.1.7+32` / Desktop `1.1.7`)
+
+### Changed
+- Next.js 16、Electron 45、Tailwind CSS 正式版、ESLint flat config 与依赖统一升级。
+- 我的追踪与收藏标题封面本地缓存，同步失败不再隐藏整个书架。
+
+### Fixed
+- Windows Electron standalone 依赖打包路径调整，修复安装后的模块缺失。
+
+### Release
+- [v1.1.7](https://github.com/philo-max/Titanhub/releases/tag/v1.1.7) 包含 Windows Electron EXE、Android APK、Windows Flutter ZIP、未签名 iOS IPA。
+- [发布流水线](https://github.com/philo-max/Titanhub/actions/runs/53132344567) 成功；构建成功不等于全部真机兼容性已验收。
 
 ---
 

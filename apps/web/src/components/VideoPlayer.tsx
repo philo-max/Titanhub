@@ -16,7 +16,7 @@ import {
 import Hls from 'hls.js';
 import DanmakuLayer, { DanmakuComment } from './DanmakuLayer';
 import { animateControlsVisibility } from '../lib/animations';
-import { API_BASE } from '@/lib/config';
+import { fetchDanmakuHotspots } from '@/lib/danmaku-request';
 import { videoResumeTime } from '@/lib/resume-position';
 import { bindProgressFlush } from '@/lib/progress-flush';
 import { bindVideoKeyboard } from '@/lib/video-keyboard';
@@ -36,7 +36,7 @@ interface VideoPlayerProps {
   comments: DanmakuComment[];
   onNextChapter?: () => void;
   onProgress?: (time: number, duration: number, force?: boolean) => void;
-  onSendComment?: (text: string, time: number) => void;
+  onSendComment?: (text: string, time: number) => Promise<DanmakuComment>;
   pluginId?: string;
   mediaId?: string;
   chapterId?: string;
@@ -82,6 +82,11 @@ export default function VideoPlayer({
   // Danmaku state
   const [comments, setComments] = useState<DanmakuComment[]>(initialComments);
   const [newComment, setNewComment] = useState('');
+  const [commentSaving, setCommentSaving] = useState(false);
+  const [commentError, setCommentError] = useState('');
+  const [commentSaved, setCommentSaved] = useState(false);
+  const savingRef = useRef(false);
+  const [sentComments, setSentComments] = useState<DanmakuComment[]>([]);
 
   // Seamless quality switching memory
   const seekOnLoadRef = useRef<number | null>(null);
@@ -124,8 +129,9 @@ export default function VideoPlayer({
 
   // Sync initial comments when they change
   useEffect(() => {
-    setComments(initialComments);
-  }, [initialComments]);
+    const merged = new Map([...initialComments, ...sentComments].map(comment => [comment.id, comment]));
+    setComments([...merged.values()].sort((a, b) => a.time - b.time));
+  }, [initialComments, sentComments]);
 
   // Hls.js integration for M3U8 streaming with 2K/4K buffer optimizations
   useEffect(() => {
@@ -331,21 +337,26 @@ export default function VideoPlayer({
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
-  // Shoot customized user Danmaku
-  const handleSendDanmaku = (e: React.FormEvent) => {
+  // Display only confirmed writes; keep draft and show error on failure.
+  const handleSendDanmaku = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newComment.trim() || !videoRef.current) return;
-
-    const userComment: DanmakuComment = {
-      id: `user-danmaku-${Date.now()}`,
-      text: newComment.trim(),
-      time: videoRef.current.currentTime + 0.1, // Fire almost instantly
-      color: '#FFFF33', // Yellow color to differentiate user comment
-    };
-
-    setComments((prev) => [...prev, userComment].sort((a, b) => a.time - b.time));
-    setNewComment('');
-    onSendComment?.(userComment.text, userComment.time);
+    if (!newComment.trim() || !videoRef.current || !onSendComment || savingRef.current) return;
+    savingRef.current = true;
+    setCommentSaving(true);
+    setCommentError('');
+    setCommentSaved(false);
+    const text = newComment.trim();
+    try {
+      const saved = await onSendComment(text, videoRef.current.currentTime);
+      setSentComments(previous => [...previous, saved]);
+      setNewComment('');
+      setCommentSaved(true);
+    } catch (error) {
+      setCommentError(error instanceof Error ? error.message : '弹幕保存失败，请重试。');
+    } finally {
+      savingRef.current = false;
+      setCommentSaving(false);
+    }
   };
 
   // Fetch hotspots to plot high-energy segments above seekbar
@@ -354,19 +365,12 @@ export default function VideoPlayer({
   useEffect(() => {
     if (!pluginId || !mediaId || !chapterId) return;
 
-    const fetchHotspots = async () => {
-      try {
-        const res = await fetch(`${API_BASE}/api/danmaku/hotspots/${pluginId}/${mediaId}/${chapterId}`);
-        const data = await res.json();
-        if (data && data.hotspots) {
-          setHotspots(data.hotspots);
-        }
-      } catch (err) {
-        console.warn('[VideoPlayer] Failed to load hotspots:', err);
-      }
-    };
-    fetchHotspots();
-  }, [pluginId, mediaId, chapterId]);
+    const controller = new AbortController();
+    void fetchDanmakuHotspots({ pluginId, mediaId, chapterId }, controller.signal)
+      .then((loaded) => { if (!controller.signal.aborted) setHotspots(loaded); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [pluginId, mediaId, chapterId, sentComments.length]);
 
   const generatePath = () => {
     if (hotspots.length === 0) return '';
@@ -660,16 +664,22 @@ export default function VideoPlayer({
             type="text"
             placeholder="发个弹幕见证神作吧..."
             value={newComment}
-            onChange={(e) => setNewComment(e.target.value)}
+            maxLength={100}
+            disabled={commentSaving || !onSendComment}
+            onChange={(e) => { setNewComment(e.target.value); setCommentSaved(false); }}
             className="flex-grow bg-transparent border-0 outline-none text-xs text-textPrimary px-3 placeholder-textSecondary focus:ring-0 focus:outline-none"
           />
           <button
             type="submit"
-            className="p-2 rounded-lg bg-primary hover:bg-primary/80 text-white transition active:scale-95 cursor-pointer"
+            disabled={commentSaving || !onSendComment || !newComment.trim()}
+            title={commentSaving ? "保存中…" : "发送弹幕"}
+            className="p-2 rounded-lg bg-primary hover:bg-primary/80 text-white transition active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Send className="h-3 w-3" />
           </button>
         </form>
+        {commentError && <p role="alert" className="mt-1 text-xs text-rose-400">{commentError}</p>}
+        {commentSaved && <p role="status" className="mt-1 text-xs text-textSecondary">弹幕已保存</p>}
       </div>
     </div>
   );

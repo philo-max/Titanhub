@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Titanhub — One App, All ACG Content | 番剧 · 漫画 · 轻小说 · 影视聚合平台</title>
+  <meta name="description" content="Titanhub 是一个跨平台 ACG 内容聚合平台：聚合搜索、追番追踪、弹幕播放，一站式搞定番剧、漫画、轻小说与影视。支持 Web、Windows 与 Android。" />
+  <meta name="theme-color" content="#08090a" />
+  <meta property="og:title" content="Titanhub — One App, All ACG Content." />
+  <meta property="og:description" content="聚合搜索、追番追踪、弹幕播放，一站式搞定番剧、漫画、轻小说与影视。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="https://philo-max.github.io/Titanhub/assets/icon-512.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-fx" aria-hidden="true">
+    <div class="bg-glow bg-glow--violet"></div>
+    <div class="bg-glow bg-glow--cyan"></div>
+    <div class="bg-grid"></div>
+  </div>
+
+  <header class="site-header">
+    <nav class="nav container" aria-label="主导航">
+      <a class="brand" href="#top" aria-label="Titanhub 首页">
+        <img src="assets/icon-192.png" alt="Titanhub Logo" width="32" height="32" />
+        <span>Titanhub</span>
+      </a>
+      <ul class="nav-links">
+        <li><a href="#features">特性</a></li>
+        <li><a href="#download">下载</a></li>
+        <li><a href="#release">版本亮点</a></li>
+      </ul>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/philo-max/Titanhub" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.17c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.68 5.38-5.24 1.28 1.12.75.53.75 1.07v3.17c0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+        GitHub
+      </a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <!-- ─── Hero ─── -->
+    <section class="hero container">
+      <img class="hero-logo reveal" src="assets/icon-192.png" alt="Titanhub 手绘拟人 Logo" width="112" height="112" />
+      <h1 class="hero-title reveal">Titanhub</h1>
+      <p class="hero-slogan reveal">One App, All ACG Content.</p>
+      <p class="hero-intro reveal">
+        面向 ACG 内容消费者的跨平台聚合平台。无需在多个应用间切换——聚合搜索、追番追踪、弹幕播放，番剧、漫画、轻小说与影视一站式搞定。
+      </p>
+      <div class="hero-actions reveal">
+        <a class="btn btn-primary" href="https://github.com/philo-max/Titanhub/releases/latest" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          下载最新版
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/philo-max/Titanhub" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.55v-2.17c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.59.24 2.76.12 3.05.74.81 1.18 1.83 1.18 3.09 0 4.41-2.68 5.38-5.24 1.28 1.12.75.53.75 1.07v3.17c0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          GitHub 仓库
+        </a>
+      </div>
+      <ul class="badges reveal" aria-label="技术栈">
+        <li>Next.js 16</li>
+        <li>Flutter 3</li>
+        <li>Electron 45</li>
+        <li>Hono</li>
+        <li>Turborepo</li>
+        <li>MIT License</li>
+      </ul>
+    </section>
+
+    <!-- ─── Features ─── -->
+    <section id="features" class="section container">
+      <h2 class="section-title reveal">核心特性</h2>
+      <p class="section-sub reveal">插件化聚合、跨端一致体验——一个应用，装下你的全部 ACG 日常。</p>
+      <div class="card-grid">
+        <article class="card tilt reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          </div>
+          <h3>Wasm 沙箱插件引擎</h3>
+          <p>Web/服务端使用 QuickJS 沙箱与宿主网络桥接；移动端采用独立的 Flutter JS 兼容层。仅导入可信来源规则，不同平台的隔离能力与兼容性并不相同。</p>
+        </article>
+
+        <article class="card tilt reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </div>
+          <h3>多源聚合搜索</h3>
+          <p>并发查询所有已加载的插件节点，结果实时合并，每张内容卡片自动标注来源标签，一键切换不同数据源——找资源不再逐个 App 翻。</p>
+        </article>
+
+        <article class="card tilt reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          </div>
+          <h3>四类内容阅读器</h3>
+          <p>漫画、轻小说、番剧、影视各有专属体验：漫画翻页与长条滚动、轻小说沉浸式 Zen 模式与多套排版主题、番剧与影视 HLS 流媒体播放，按来源支持情况使用。</p>
+        </article>
+
+        <article class="card tilt reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </div>
+          <h3>弹幕系统</h3>
+          <p>内置弹幕路由，支持弹幕获取、发送与增强过滤。看番不再孤单，热闹和分寸感可以兼得。</p>
+        </article>
+
+        <article class="card tilt reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          </div>
+          <h3>追番追踪与跨端同步</h3>
+          <p>收藏与观看、阅读进度本地保存，标题封面本地缓存、离线照常显示；Windows 与 Android 使用相同数据协议，可选用自己的 WebDAV 手动同步，手机无需连接电脑。</p>
+        </article>
+
+        <article class="card tilt reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          </div>
+          <h3>跨平台</h3>
+          <p>Web（Next.js）、Windows 桌面端（Electron，内置前端与 API 服务，免注册开箱即用）与 Android（Flutter 原生体验），一套内容，多端接力。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ─── Download ─── -->
+    <section id="download" class="section container">
+      <h2 class="section-title reveal">平台与下载</h2>
+      <p class="section-sub reveal">当前经核对的公开版本为 v1.1.7；后续版本请以 GitHub Releases 为准。国内下载镜像待选定，本站不提供未经验证的镜像。</p>
+      <p class="section-sub" role="note">Android 升级前请先同步并确认资料已备份。旧版测试签名与后续正式签名可能不兼容；不要在没有可恢复备份的情况下卸载旧版。</p>
+      <div class="card-grid card-grid--3">
+        <article class="card reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          </div>
+          <h3>Android</h3>
+          <p class="platform-status platform-status--ok">v1.1.7 APK · 123 MB</p>
+          <p>Flutter 构建，本地运行免登录：手机直接请求内容来源，收藏与进度保存在本机，并支持 WebDAV 与桌面端互同步。</p>
+          <a class="card-link" href="https://github.com/philo-max/Titanhub/releases/download/v1.1.7/Titanhub-v1.1.7-android.apk" target="_blank" rel="noopener">下载 APK →</a>
+        </article>
+
+        <article class="card reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          </div>
+          <h3>Windows</h3>
+          <p class="platform-status platform-status--ok">Electron 安装包 · 135 MB</p>
+          <p>安装后直接打开，无需注册、无需另行安装 Node.js 或数据库。桌面安装包自 v1.1.7 起恢复随版发布；另有独立 Flutter Windows ZIP，请在 Releases 页查看。</p>
+          <a class="card-link" href="https://github.com/philo-max/Titanhub/releases/download/v1.1.7/Titanhub-Setup-1.1.7-x64.exe" target="_blank" rel="noopener">下载 EXE →</a>
+        </article>
+
+        <article class="card reveal">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          </div>
+          <h3>iOS</h3>
+          <p class="platform-status platform-status--muted">v1.1.7 未签名构建</p>
+          <p>移动端基于 Flutter 构建，iOS 为独立构建目标，提供未签名 IPA 供开发者测试，不是可直接安装的正式 iOS 应用。进展请关注 GitHub 仓库。</p>
+          <a class="card-link" href="https://github.com/philo-max/Titanhub/releases/tag/v1.1.7" target="_blank" rel="noopener">查看发布附件 →</a>
+        </article>
+      </div>
+    </section>
+
+    <!-- ─── Release highlights ─── -->
+    <section id="release" class="section container">
+      <div class="release-panel reveal">
+        <p class="release-tag">最新版本 · v1.1.7</p>
+        <h2 class="section-title">版本亮点</h2>
+        <ul class="release-list">
+          <li>
+            <strong>依赖大升级</strong>
+            <span>Next.js 升至 16、Electron 升至 45、Tailwind CSS 转正为正式版，ESLint 迁移 flat config，Vitest 全仓统一——底盘全面换新。</span>
+          </li>
+          <li>
+            <strong>书架离线显示修复</strong>
+            <span>「我的追踪 / 我的收藏」新增标题与封面本地缓存：离线或源站不可用时照常显示；同步报错不再整片隐藏收藏列表，封面定位同步修复。</span>
+          </li>
+          <li>
+            <strong>桌面端恢复随版发布</strong>
+            <span>Windows 安装包自本版起重新随 Release 发布，与 Android 保持同版节奏。</span>
+          </li>
+        </ul>
+        <a class="btn btn-ghost" href="https://github.com/philo-max/Titanhub/blob/master/CHANGELOG.md" target="_blank" rel="noopener">查看完整更新日志</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="footer-brand">
+        <img src="assets/icon-192.png" alt="" width="20" height="20" />
+        Titanhub
+      </p>
+      <p class="footer-links">
+        <a href="https://github.com/philo-max/Titanhub" target="_blank" rel="noopener">GitHub</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/philo-max/Titanhub/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/philo-max/Titanhub/blob/master/docs/third-party-notices.md" target="_blank" rel="noopener">许可与第三方声明</a>
+      </p>
+      <p class="footer-copy">© 2027 philo-max. 原创代码采用 MIT，第三方规则与组件另有许可边界。</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
