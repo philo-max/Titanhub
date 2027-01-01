@@ -8,6 +8,7 @@ import 'venera_catalog.dart';
 import 'venera_cookies.dart';
 import 'venera_host.dart';
 import 'venera_models.dart';
+import 'venera_network_policy.dart';
 import 'venera_shim_bridge.dart';
 import 'venera_shim_core.dart';
 import 'venera_shim_source.dart';
@@ -65,6 +66,7 @@ class VeneraEngine {
     VeneraLimits limits = const VeneraLimits(),
     VeneraRuntimeFactory runtimeFactory = createVeneraRuntime,
     Dio? dio,
+    VeneraNetworkPolicy? networkPolicy,
   }) async {
     final match = veneraClassPattern.firstMatch(code);
     if (match == null) throw const VeneraException('不是有效的 Venera 来源：缺少 class … extends ComicSource');
@@ -77,6 +79,7 @@ class VeneraEngine {
           cookies: cookies,
           limits: limits,
           dio: dio,
+          networkPolicy: networkPolicy,
     );
     engine = VeneraEngine._(runtime, host, limits);
     try {
@@ -112,8 +115,19 @@ class VeneraEngine {
   void _evaluateQuietly(String script) {
     if (_disposed) return;
     try {
-      _runtime.evaluate(script);
-    } catch (_) {}
+      final result = _runtime.evaluate(script);
+      if (result.isError) throw VeneraException(_shorten(result.stringResult));
+    } catch (error) {
+      _breakPending(error);
+    }
+  }
+
+  void _breakPending(Object error) {
+    _broken = true;
+    host.cancelPending();
+    for (final pending in _pendingCalls.values) {
+      if (!pending.isCompleted) pending.completeError(error);
+    }
   }
 
   void _evalOrThrow(String script, String what) {
@@ -180,16 +194,22 @@ class VeneraEngine {
         'out=JSON.stringify({ok:true,v:v===undefined?null:v});}catch(e){'
         'out=JSON.stringify({ok:false,e:String(e&&e.message?e.message:e)});}'
         'sendMessage("veneraDone",JSON.stringify({id:$callId,r:out}));})()';
-    final started = _runtime.evaluate(script);
-    if (started.isError) {
+    try {
+      final started = _runtime.evaluate(script);
+      if (started.isError) throw VeneraException(_shorten(started.stringResult));
+    } catch (_) {
       _pendingCalls.remove(callId);
-      throw VeneraException(_shorten(started.stringResult));
+      _broken = true;
+      host.cancelPending();
+      rethrow;
     }
     final pump = Timer.periodic(const Duration(milliseconds: 4), (_) {
       if (_disposed) return;
       try {
         _runtime.executePendingJob();
-      } catch (_) {}
+      } catch (error) {
+        _breakPending(error);
+      }
     });
     final String raw;
     try {

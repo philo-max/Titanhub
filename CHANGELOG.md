@@ -15,6 +15,7 @@ All notable changes to **Titanhub** are documented in this file.
 
 ### Stability / engineering
 - 云端同步使用来源、类型、作品及用户的完整标识，旧重复数据保留恢复记录；插件保存失败不再返回假成功。
+- 移动 Venera 来源新增独立运行 isolate、超时隔离、DNS/连接地址校验与逐跳重定向检查，私网来源需要明确授权；Android/Linux 原生中断与内存限制须通过真机/CI 验证，其他平台暂不声称完整沙箱。
 - 桌面弹幕使用本地 SQLite，历史模拟弹幕从展示和统计中排除；前端等待写入确认。
 - Docker 自动迁移与健康检查、PR/Flutter 测试门槛及 Android 正式标签签名失败关闭。
 - 官网源码、实际发布下载链接及第三方许可边界整理。未经授权验证的规则仍为正式发布阻塞。

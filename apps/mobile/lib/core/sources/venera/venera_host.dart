@@ -9,6 +9,7 @@ import 'venera_convert.dart';
 import 'venera_cookies.dart';
 import 'venera_html.dart';
 import 'venera_models.dart';
+import 'venera_network_policy.dart';
 
 class VeneraLimits {
   const VeneraLimits({
@@ -121,24 +122,29 @@ class VeneraHost {
     VeneraCookieJar? cookies,
     this.limits = const VeneraLimits(),
     Dio? dio,
-  })  : data = data ?? {},
+    VeneraNetworkPolicy? networkPolicy,
+  })  : networkPolicy = networkPolicy ?? VeneraNetworkPolicy(),
+        data = data ?? {},
         cookies = cookies ?? VeneraCookieJar(),
-        _dio = dio ??
-            Dio(BaseOptions(
+        _injectedDio = dio {
+    _dio = _injectedDio ?? this.networkPolicy.createDio(BaseOptions(
               connectTimeout: limits.requestTimeout,
               receiveTimeout: limits.requestTimeout,
               sendTimeout: limits.requestTimeout,
-              followRedirects: true,
+              followRedirects: false,
               maxRedirects: 5,
               validateStatus: (_) => true,
             ));
+  }
 
   final VeneraSettle settle;
   final VeneraPersist persist;
   final Map<String, dynamic> data;
   final VeneraCookieJar cookies;
   final VeneraLimits limits;
-  final Dio _dio;
+  final Dio? _injectedDio;
+  late final Dio _dio;
+  final VeneraNetworkPolicy networkPolicy;
   final VeneraHtmlRegistry html = VeneraHtmlRegistry();
   final List<String> logs = [];
   final List<String> messages = [];
@@ -157,6 +163,7 @@ class VeneraHost {
     timerCount = 0;
     lastResponse = null;
     lastFailure = null;
+    cancelPending();
     _cancel = CancelToken();
   }
 
@@ -172,7 +179,7 @@ class VeneraHost {
     _closed = true;
     cancelPending();
     html.clear();
-    _dio.close(force: true);
+    if (_injectedDio == null) _dio.close(force: true);
   }
 
   String handle(String raw) {
@@ -198,11 +205,12 @@ class VeneraHost {
       case 'load_data':
         return data['${p['key']}'];
       case 'save_data':
-        if (p['key'] == 'setting') throw const VeneraException('setting 不允许通过 saveData 写入');
+        if ({'setting', 'settings'}.contains(p['key'])) throw const VeneraException('用户设置不允许通过 saveData 写入');
         data['${p['key']}'] = p['data'];
         _persist();
         return null;
       case 'delete_data':
+        if ({'setting', 'settings'}.contains(p['key'])) throw const VeneraException('用户设置不允许通过 deleteData 删除');
         data.remove('${p['key']}');
         _persist();
         return null;
@@ -274,45 +282,24 @@ class VeneraHost {
     _timers.add(timer);
   }
 
-  static bool isBlockedHost(String host) {
-    final h = host.toLowerCase();
-    if (h == 'localhost' || h.endsWith('.localhost') || h == '0.0.0.0' || h == '::' || h == '::1' || h == '[::1]') {
-      return true;
-    }
-    return RegExp(r'^127\.').hasMatch(h) || RegExp(r'^169\.254\.').hasMatch(h);
-  }
+  static bool isBlockedHost(String host) => VeneraNetworkPolicy.isBlockedHost(host);
 
-  Uri checkUrl(String url) {
-    final uri = Uri.tryParse(url);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
-      throw VeneraException('请求地址不合法：只允许 http/https');
-    }
-    if (isBlockedHost(uri.host)) throw const VeneraException('请求地址被禁止：本机回环/链路本地地址');
-    return uri;
-  }
+  Uri checkUrl(String url) => networkPolicy.checkUrl(url);
 
   Future<void> _http(String id, Map<String, dynamic> p) async {
     String reply(Object? value, {bool ok = true}) =>
         jsonEncode(ok ? {'ok': true, 'v': value} : {'ok': false, 'e': '$value'});
+    final token = _cancel;
     try {
-      if (++requestCount > limits.maxRequests) {
-        throw VeneraException('超过单次调用请求数上限（${limits.maxRequests}）');
-      }
-      final uri = checkUrl('${p['url']}');
+      var uri = checkUrl('${p['url']}');
       final headers = <String, dynamic>{
         for (final e in Map<String, dynamic>.from(p['headers'] as Map? ?? const {}).entries)
-          if (e.key.toLowerCase() != 'http_client' &&
-              e.key.toLowerCase() != 'accept-encoding')
+          if (!{'http_client', 'accept-encoding', 'host', 'proxy-authorization', 'content-length', 'transfer-encoding', 'connection'}.contains(e.key.toLowerCase()))
             e.key: '${e.value}',
       };
       final lower = {for (final k in headers.keys) k.toLowerCase(): k};
       if (!lower.containsKey('user-agent')) {
         headers['User-Agent'] = veneraNeutralUserAgentHosts.contains(uri.host) ? veneraNeutralUserAgent : veneraUserAgent;
-      }
-      final jarCookie = cookies.headerFor(uri);
-      if (jarCookie != null) {
-        final existing = lower['cookie'];
-        headers[existing ?? 'Cookie'] = existing == null ? jarCookie : '${headers[existing]}; $jarCookie';
       }
       final body = p['body'] as Map?;
       Object? payload;
@@ -327,13 +314,56 @@ class VeneraHost {
             payload = Uint8List.fromList(base64Decode('${body['value']}'));
         }
       }
-      final response = await _dio.request<ResponseBody>(
-        uri.toString(),
-        data: payload,
-        cancelToken: _cancel,
-        options: Options(method: '${p['method']}'.toUpperCase(), headers: headers, responseType: ResponseType.stream),
-      );
-      final bytes = await _readBody(response);
+      var method = '${p['method']}'.toUpperCase();
+      late Response<ResponseBody> response;
+      late List<int> bytes;
+      for (var redirects = 0;; redirects++) {
+        if (++requestCount > limits.maxRequests) {
+          throw VeneraException('超过单次调用请求数上限（${limits.maxRequests}）');
+        }
+        final requestHeaders = Map<String, dynamic>.from(headers)..['Connection'] = 'close';
+        final cookieKey = requestHeaders.keys.firstWhere((key) => key.toLowerCase() == 'cookie', orElse: () => 'Cookie');
+        final jarCookie = cookies.headerFor(uri);
+        if (jarCookie != null) {
+          requestHeaders[cookieKey] = requestHeaders.containsKey(cookieKey)
+              ? '${requestHeaders[cookieKey]}; $jarCookie' : jarCookie;
+        }
+        response = await _dio.request<ResponseBody>(
+          uri.toString(),
+          data: payload,
+          cancelToken: token,
+          options: Options(method: method, headers: requestHeaders, responseType: ResponseType.stream,
+              followRedirects: false, validateStatus: (_) => true),
+        );
+        bytes = await _readBody(response, token);
+        if (token.isCancelled || !identical(token, _cancel)) return;
+        final setCookies = response.headers.map['set-cookie'];
+        if (setCookies != null && setCookies.isNotEmpty) {
+          cookies.storeFromResponse(uri, setCookies);
+          _persist();
+        }
+        final status = response.statusCode;
+        final location = response.headers.value('location');
+        final shouldFollow = location != null && {301, 302, 303, 307, 308}.contains(status) &&
+            (method == 'GET' || method == 'HEAD' || status == 303);
+        if (!shouldFollow) break;
+        if (redirects >= 5) throw const VeneraException('来源重定向次数超过限制');
+        final next = checkUrl(uri.resolve(location!).toString());
+        if (uri.scheme == 'https' && next.scheme != 'https') {
+          throw const VeneraException('来源重定向不允许从 HTTPS 降级');
+        }
+        if (next.origin != uri.origin) {
+          // Keep only non-credential headers. In particular source-provided
+          // custom API keys are not forwarded to another origin.
+          headers.removeWhere((key, _) => !{'user-agent', 'accept', 'accept-language'}.contains(key.toLowerCase()));
+        }
+        if (status == 303 && method != 'HEAD') {
+          method = 'GET';
+          payload = null;
+          headers.removeWhere((key, _) => key.toLowerCase() == 'content-type');
+        }
+        uri = next;
+      }
       final diagnostic = VeneraHttpDiagnostic.build(
         status: response.statusCode ?? 0,
         uri: uri,
@@ -342,16 +372,11 @@ class VeneraHost {
       );
       lastResponse = diagnostic;
       if (diagnostic.isFailure) lastFailure = diagnostic;
-      final setCookies = response.headers.map['set-cookie'];
-      if (setCookies != null && setCookies.isNotEmpty) {
-        cookies.storeFromResponse(response.realUri, setCookies);
-        _persist();
-      }
       final responseHeaders = <String, String>{
         for (final e in response.headers.map.entries) e.key.toLowerCase(): e.value.join(','),
       };
       final asBytes = p['bytes'] == true;
-      if (!_closed) {
+      if (!_closed && !token.isCancelled && identical(token, _cancel)) {
         settle(id, reply({
           'status': response.statusCode ?? 0,
           'headers': responseHeaders,
@@ -359,17 +384,18 @@ class VeneraHost {
         }));
       }
     } on DioException catch (error) {
-      if (!_closed) settle(id, reply(_describe(error), ok: false));
+      if (!_closed && !token.isCancelled && identical(token, _cancel)) settle(id, reply(_describe(error), ok: false));
     } catch (error) {
-      if (!_closed) settle(id, reply(error, ok: false));
+      if (!_closed && !token.isCancelled && identical(token, _cancel)) settle(id, reply(error, ok: false));
     }
   }
 
-  Future<List<int>> _readBody(Response<ResponseBody> response) async {
+  Future<List<int>> _readBody(Response<ResponseBody> response, CancelToken token) async {
     final stream = response.data;
     if (stream == null) return const [];
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in stream.stream.timeout(limits.requestTimeout)) {
+      if (token.isCancelled || !identical(token, _cancel)) throw const VeneraException('请求已取消');
       bytes.add(chunk);
       totalBytes += chunk.length;
       if (bytes.length > limits.maxResponseBytes) {
@@ -394,7 +420,7 @@ class VeneraHost {
         return '网络不可达';
       default:
         final cause = error.error;
-        final detail = cause == null ? (error.message ?? error.type.name) : cause.runtimeType.toString();
+        final detail = cause is VeneraException ? cause.toString() : (cause == null ? (error.message ?? error.type.name) : cause.runtimeType.toString());
         return '网络请求失败：$detail';
     }
   }

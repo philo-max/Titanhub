@@ -48,6 +48,11 @@ class VeneraStore {
     return File(p.join(_dataDir.path, '$id.data.json'));
   }
 
+  File networkGrantFile(String id) {
+    _requireSafeId(id);
+    return File(p.join(_dataDir.path, '$id.network-grant.json'));
+  }
+
   File cookieFile(String id) {
     _requireSafeId(id);
     return File(p.join(_dataDir.path, '$id.cookies.json'));
@@ -113,7 +118,7 @@ class VeneraStore {
 
   Future<void> remove(String id) async {
     _requireSafeId(id);
-    for (final file in [_codeFile(id), _metaFile(id), dataFile(id), cookieFile(id)]) {
+    for (final file in [_codeFile(id), _metaFile(id), dataFile(id), cookieFile(id), networkGrantFile(id)]) {
       if (await file.exists()) await file.delete();
     }
   }

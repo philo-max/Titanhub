@@ -12,3 +12,7 @@ packages into Pages. Keep the latest-release link as the canonical source;
 update versioned direct links only after verifying all asset names.
 A mainland mirror should remain absent until verified against official
 release artifacts. See [distribution guidance](../docs/download-distribution.md).
+
+The checksum list is copied from GitHub release asset digest metadata;
+verify each downloaded file against it before using it, and regenerate the
+list when updating a release.

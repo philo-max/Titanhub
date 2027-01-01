@@ -9,8 +9,10 @@ import 'venera_engine.dart';
 import 'venera_host.dart';
 import 'venera_image_proxy.dart';
 import 'venera_models.dart';
+import 'venera_network_policy.dart';
 import 'venera_policy.dart';
 import 'venera_store.dart';
+import 'venera_session.dart';
 
 const int veneraMaxImageHeaderEntries = 5000;
 const int veneraInfoCacheMaxEntries = 50;
@@ -96,17 +98,20 @@ class VeneraSource {
   final int infoCacheMaxEntries;
   final Map<String, _InfoCacheEntry> _infoCache = {};
   final Map<String, Map<String, String>> _imageHeaders = {};
-  Future<VeneraEngine>? _engineFuture;
+  Future<VeneraSession>? _engineFuture;
   Future<void> _persistTail = Future.value();
   bool _disposed = false;
 
   String get id => meta.id;
 
-  Future<VeneraEngine> _engine() {
+  String? get privateOriginSetting => veneraPrivateOriginSetting(meta.key);
+
+  Future<VeneraSession> _engine() {
     final existing = _engineFuture;
     if (existing != null) {
       return existing.then((engine) {
         if (engine.isUsable) return engine;
+        engine.dispose();
         _engineFuture = null;
         return _engine();
       });
@@ -114,7 +119,7 @@ class VeneraSource {
     return _engineFuture = _create();
   }
 
-  Future<VeneraEngine> _create() async {
+  Future<VeneraSession> _create() async {
     try {
       final data = await store.readJsonMap(store.dataFile(id));
       final legacyAccount = data['account'];
@@ -129,17 +134,26 @@ class VeneraSource {
         for (final item in (cookieJson['cookies'] as List? ?? const []))
           if (item is Map) VeneraCookie.fromJson(item),
       ]);
-      final engine = await VeneraEngine.create(
+      final grant = privateOriginSetting == null ? const <String, dynamic>{} : await store.readJsonMap(store.networkGrantFile(id));
+      final settings = data['settings'];
+      final configuredOrigin = settings is Map ? VeneraNetworkPolicy.configuredOrigin(settings[privateOriginSetting]) : null;
+      // A source cannot acquire a grant by writing its own persisted data; a
+      // separate host-owned file is written only by the source settings UI.
+      final networkPolicy = VeneraNetworkPolicy(allowedOrigin:
+          configuredOrigin != null && grant['origin'] == configuredOrigin ? configuredOrigin : null);
+      final engine = await VeneraSession.create(
         code: code,
         data: data,
         cookies: jar,
         limits: limits,
         runtimeFactory: runtimeFactory,
         dio: dio,
+        networkPolicy: networkPolicy,
+        sourceId: id,
         persist: _persist,
       );
       if (secret == null && legacyAccount is List) {
-        await _persist(engine.host.data, engine.host.cookies);
+        await _persist(engine.data, engine.cookies);
       }
       return engine;
     } catch (_) {
@@ -286,7 +300,7 @@ class VeneraSource {
       };
       final uri = Uri.tryParse(url);
       if (uri != null && uri.hasScheme && !headers.keys.any((k) => k.toLowerCase() == 'cookie')) {
-        final cookie = engine.host.cookies.headerFor(uri);
+        final cookie = engine.cookies.headerFor(uri);
         if (cookie != null) headers['Cookie'] = cookie;
       }
       final modifyScript = item['modifyImage']?.toString() ?? '';
@@ -307,14 +321,14 @@ class VeneraSource {
     return urls;
   }
 
-  Future<List<String>> recentLogs() async => List.unmodifiable((await _engine()).host.logs);
+  Future<List<String>> recentLogs() async => List.unmodifiable((await _engine()).logs);
 
   Map<String, String>? imageHeaders(String url) => _imageHeaders[url];
 
   Future<VeneraSourceInfo> info() async {
     final raw = await _call('describe') as Map;
     final engine = await _engine();
-    final stored = engine.host.data['settings'];
+    final stored = engine.data['settings'];
     final account = raw['account'] as Map?;
     return VeneraSourceInfo(
       hasSearch: raw['hasSearch'] == true,
@@ -345,19 +359,34 @@ class VeneraSource {
 
   Future<void> saveSetting(String key, Object? value) async {
     final engine = await _engine();
-    final settings = engine.host.data.putIfAbsent('settings', () => <String, dynamic>{});
-    if (settings is! Map) throw const VeneraException('来源设置数据已损坏');
-    settings[key] = value;
+    if (key == privateOriginSetting) {
+      final origin = VeneraNetworkPolicy.configuredOrigin(value);
+      // Revoke first, even when changing a private URL to an invalid URL.
+      await engine.setAllowedOrigin(null);
+      await store.writeJsonMap(store.networkGrantFile(id), const {});
+      final settings = engine.data.putIfAbsent('settings', () => <String, dynamic>{});
+      if (settings is! Map) throw const VeneraException('来源设置数据已损坏');
+      settings[key] = value;
+      await engine.persistState();
+      if (origin != null) {
+        await store.writeJsonMap(store.networkGrantFile(id), {'origin': origin});
+        await engine.setAllowedOrigin(origin);
+      }
+    } else {
+      final settings = engine.data.putIfAbsent('settings', () => <String, dynamic>{});
+      if (settings is! Map) throw const VeneraException('来源设置数据已损坏');
+      settings[key] = value;
+      await engine.persistState();
+    }
     _infoCache.clear();
-    await engine.host.persist(engine.host.data, engine.host.cookies);
   }
 
   Future<void> login(String account, String password) async {
     _infoCache.clear();
     await _call('login', [account, password]);
     final engine = await _engine();
-    engine.host.data['account'] = [account, password];
-    await engine.host.persist(engine.host.data, engine.host.cookies);
+    engine.data['account'] = [account, password];
+    await engine.persistState();
   }
 
   Future<void> logout() async {
@@ -366,9 +395,9 @@ class VeneraSource {
     try {
       await _call('logout');
     } finally {
-      engine.host.data.remove('account');
-      engine.host.cookies.clear();
-      await engine.host.persist(engine.host.data, engine.host.cookies);
+      engine.data.remove('account');
+      engine.cookies.clear();
+      await engine.persistState();
     }
   }
 
