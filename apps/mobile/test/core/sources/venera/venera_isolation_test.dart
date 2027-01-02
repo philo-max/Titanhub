@@ -34,10 +34,10 @@ void main() {
   });
 
   test('redirect to private IP is rejected before second request', () async {
-    final adapter = FakeAdapter([route('/start', (_, _) => FakeReply.text('', status: 302, headers: {'location': ['http://10.1.2.3/private']}))]);
+    final adapter = FakeAdapter([route('/start', (_, __) => FakeReply.text('', status: 302, headers: {'location': ['http://10.1.2.3/private']}))]);
     final result = Completer<Map>();
     final host = VeneraHost(settle: (_, json) => result.complete(jsonDecode(json) as Map),
-      persist: (_, _) async {}, dio: fakeDio(adapter));
+      persist: (_, __) async {}, dio: fakeDio(adapter));
     addTearDown(host.close);
     final response = await _request(host, result, 'https://public.test/start');
     expect(response['ok'], false);
@@ -47,12 +47,12 @@ void main() {
 
   test('cross-origin redirect strips custom keys, authorization and explicit Cookie', () async {
     final adapter = FakeAdapter([
-      route('/start', (_, _) => FakeReply.text('', status: 302, headers: {'location': ['https://other.test/end']})),
-      route('/end', (_, _) => FakeReply.text('ok')),
+      route('/start', (_, __) => FakeReply.text('', status: 302, headers: {'location': ['https://other.test/end']})),
+      route('/end', (_, __) => FakeReply.text('ok')),
     ]);
     final result = Completer<Map>();
     final host = VeneraHost(settle: (_, json) => result.complete(jsonDecode(json) as Map),
-      persist: (_, _) async {}, dio: fakeDio(adapter));
+      persist: (_, __) async {}, dio: fakeDio(adapter));
     addTearDown(host.close);
     expect((await _request(host, result, 'https://public.test/start', headers: {
       'Authorization': 'Bearer fixture', 'X-Api-Key': 'fixture', 'Cookie': 'fixture=1',
@@ -65,7 +65,7 @@ void main() {
   });
 
   test('source data bridge cannot write or delete host-managed settings', () {
-    final host = VeneraHost(settle: (_, _) {}, persist: (_, _) async {}, data: {'settings': {'domain': 'original'}});
+    final host = VeneraHost(settle: (_, __) {}, persist: (_, __) async {}, data: {'settings': {'domain': 'original'}});
     addTearDown(host.close);
     for (final method in ['save_data', 'delete_data']) {
       final result = jsonDecode(host.handle(jsonEncode({'m': method, 'p': {'key': 'settings', 'data': {}}}))) as Map;
@@ -87,7 +87,7 @@ void main() {
     // Ensure the fixture manipulation worked; do not run a live source.
     expect(bad, contains('while (true)'));
     await expectLater(VeneraSession.create(code: bad, data: {}, cookies: VeneraCookieJar(),
-      persist: (_, _) async {}, limits: const VeneraLimits(callTimeout: Duration(seconds: 5)),
+      persist: (_, __) async {}, limits: const VeneraLimits(callTimeout: Duration(seconds: 5)),
       runtimeFactory: createVeneraRuntime, networkPolicy: VeneraNetworkPolicy(), sourceId: 'fixture-runaway'), throwsA(anything));
     expect(ticks, greaterThan(2));
   }, timeout: const Timeout(Duration(seconds: 12)));

@@ -348,7 +348,7 @@ class VeneraHost {
             (method == 'GET' || method == 'HEAD' || status == 303);
         if (!shouldFollow) break;
         if (redirects >= 5) throw const VeneraException('来源重定向次数超过限制');
-        final next = checkUrl(uri.resolve(location!).toString());
+        final next = checkUrl(uri.resolve(location).toString());
         if (uri.scheme == 'https' && next.scheme != 'https') {
           throw const VeneraException('来源重定向不允许从 HTTPS 降级');
         }

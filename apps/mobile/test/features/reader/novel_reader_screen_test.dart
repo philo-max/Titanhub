@@ -54,8 +54,7 @@ void main() {
     notifier.setLineHeight(2.1);
     notifier.setSerifFont(false);
 
-    // Wait briefly for async file write
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await notifier.flush();
 
     final reloaded = NovelReaderPrefsNotifier(
       directoryProvider: () async => tempDir,
