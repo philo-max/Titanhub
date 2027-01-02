@@ -93,4 +93,16 @@ void main() {
       throwsVenera('来源同步脚本执行超时'));
     expect(ticks, greaterThan(2));
   }, timeout: const Timeout(Duration(seconds: 12)));
+
+  test('bounded worker enforces native 64 MiB memory limit',
+      skip: !requireRunaway && (!(Platform.isAndroid || Platform.isLinux) || !quickJsAvailable()), () async {
+    expect(Platform.isAndroid || Platform.isLinux, isTrue);
+    final bad = fixtureSourceCode().replaceFirst('class FixtureSource extends ComicSource {',
+      'class FixtureSource extends ComicSource { constructor() { super(); const a = []; for (let i = 0; i < 48; i++) a.push(new ArrayBuffer(2 * 1024 * 1024)); }');
+    expect(bad, contains('new ArrayBuffer(2 * 1024 * 1024)'));
+    await expectLater(VeneraSession.create(code: bad, data: {}, cookies: VeneraCookieJar(),
+      persist: (_, __) async {}, limits: const VeneraLimits(callTimeout: Duration(seconds: 5)),
+      runtimeFactory: createVeneraRuntime, networkPolicy: VeneraNetworkPolicy(), sourceId: 'fixture-oom'),
+      throwsVenera(RegExp('out of memory', caseSensitive: false)));
+  }, timeout: const Timeout(Duration(seconds: 12)));
 }

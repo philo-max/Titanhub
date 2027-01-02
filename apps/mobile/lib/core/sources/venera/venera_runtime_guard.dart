@@ -15,6 +15,8 @@ typedef _NativeSetInterrupt = Void Function(Pointer<qjs.JSRuntime>,
     Pointer<NativeFunction<_NativeInterrupt>>, Pointer<Void>);
 typedef _SetInterrupt = void Function(Pointer<qjs.JSRuntime>,
     Pointer<NativeFunction<_NativeInterrupt>>, Pointer<Void>);
+typedef _NativeSetMemoryLimit = Void Function(Pointer<qjs.JSRuntime>, Size);
+typedef _SetMemoryLimit = void Function(Pointer<qjs.JSRuntime>, int);
 
 final Stopwatch _clock = Stopwatch()..start();
 final Map<int, int> _deadlines = {};
@@ -28,8 +30,12 @@ int _interrupt(Pointer<qjs.JSRuntime> runtime, Pointer<Void> _) {
 }
 
 class _GuardedRuntime extends QuickJsRuntime2 {
-  _GuardedRuntime() : super(stackSize: 1024 * 1024, memoryLimit: 64 * 1024 * 1024);
+  // flutter_js 0.8.7 looks up `jsSetMemoryLimit`, which neither Linux nor
+  // Android QuickJS libraries export. Apply `JS_SetMemoryLimit` directly in
+  // createBoundedVeneraRuntime instead.
+  _GuardedRuntime() : super(stackSize: 1024 * 1024);
   Pointer<qjs.JSRuntime>? _pointer;
+  static const int maxMemoryBytes = 64 * 1024 * 1024;
   static const Duration maxSlice = Duration(seconds: 2);
 
   T _slice<T>(T Function() action) {
@@ -54,6 +60,21 @@ class _GuardedRuntime extends QuickJsRuntime2 {
 
   @override
   int executePendingJob() => _slice(super.executePendingJob);
+
+  @override
+  void dispose() {
+    final pointer = _pointer;
+    try {
+      super.dispose();
+    } finally {
+      if (pointer != null) {
+        _deadlines.remove(pointer.address);
+        _interrupted.remove(pointer.address);
+        qjs.runtimeOpaques.remove(pointer);
+        _pointer = null;
+      }
+    }
+  }
 }
 
 JavascriptRuntime createBoundedVeneraRuntime() {
@@ -64,12 +85,14 @@ JavascriptRuntime createBoundedVeneraRuntime() {
   if (!Platform.isAndroid && !Platform.isLinux) return getJavascriptRuntime(xhr: false);
   final lib = DynamicLibrary.open(Platform.isAndroid ? 'libfastdev_quickjs_runtime.so' :
       (Platform.environment['FLUTTER_TEST'] == 'true' ? Platform.environment['LIBQUICKJSC_TEST_PATH'] : Platform.environment['LIBQUICKJSC_PATH']) ?? 'libquickjs_c_bridge_plugin.so');
+  final setMemoryLimit = lib.lookupFunction<_NativeSetMemoryLimit, _SetMemoryLimit>('JS_SetMemoryLimit');
   final setInterrupt = lib.lookupFunction<_NativeSetInterrupt, _SetInterrupt>('JS_SetInterruptHandler');
-  final existing = qjs.runtimeOpaques.keys.toSet();
+  final existing = Map<Pointer<qjs.JSRuntime>, Object?>.from(qjs.runtimeOpaques);
   final runtime = _GuardedRuntime();
   try {
-    final pointer = qjs.runtimeOpaques.keys.where((p) => !existing.contains(p)).single;
+    final pointer = qjs.runtimeOpaques.entries.where((e) => !identical(existing[e.key], e.value)).single.key;
     runtime._pointer = pointer;
+    setMemoryLimit(pointer, _GuardedRuntime.maxMemoryBytes);
     setInterrupt(pointer, Pointer.fromFunction<_NativeInterrupt>(_interrupt, 1), nullptr);
     runtime.enableHandlePromises();
     return runtime;

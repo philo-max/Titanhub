@@ -112,6 +112,7 @@ jobs:
             --plain-name 'bounded worker rejects synchronous runaway without blocking UI isolate' \
             test/core/sources/venera/venera_isolation_test.dart
           flutter test --no-pub --reporter expanded \
+            test/core/sources/venera/venera_isolation_test.dart \
             test/core/sources/venera/venera_image_isolation_test.dart \
             test/core/sources/venera/venera_contract_test.dart \
             test/core/sources/venera/venera_host_api_test.dart \
