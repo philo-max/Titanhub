@@ -46,10 +46,10 @@ void main() {
     final state = container.read(kazumiSourcesProvider);
     expect(state.loaded, isTrue);
     expect(state.error, isNull);
-    expect(state.installed.length, 17);
+    expect(state.installed.length, 21);
     final sources = container.read(localSourcesProvider);
     expect(sources.take(bundledSources.length).map((s) => s.id), before);
-    expect(sources.length, bundledSources.length + 17);
+    expect(sources.length, bundledSources.length + 21);
     expect(sources.where((s) => s.id == SevenSeFunSource.pluginId).length, 1);
     final age = sources.firstWhere((s) => s.id == 'kazumi-age');
     expect(age.name, 'AGE');
@@ -85,7 +85,7 @@ void main() {
     addTearDown(second.dispose);
     await second.read(kazumiSourcesProvider.notifier).load();
     final ids = second.read(kazumiSourcesProvider).installed;
-    expect(ids.length, 16);
+    expect(ids.length, 20);
     expect(ids.firstWhere((i) => i.id == 'kazumi-age').enabled, isFalse);
     expect(second.read(enabledSourceIdsProvider).contains('kazumi-age'), isFalse);
     expect(second.read(enabledSourceIdsProvider).contains('kazumi-ezdmw'), isTrue);
@@ -109,6 +109,6 @@ void main() {
     final report = container.read(kazumiSourcesProvider).lastReport!;
     expect(report.catalogOrigin, kazumiSnapshotOrigin);
     expect(report.count(KazumiInstallStatus.installed), 1);
-    expect(container.read(kazumiSourcesProvider).installed.length, 17);
+    expect(container.read(kazumiSourcesProvider).installed.length, 21);
   });
 }

@@ -85,6 +85,10 @@ class NovelReaderPrefsNotifier extends StateNotifier<NovelReaderPrefs> {
   static const String _fileName = 'novel_reader_prefs.json';
   final Future<Directory> Function() _directoryProvider;
   bool _dirty = false;
+  Future<void> _pendingWrite = Future<void>.value();
+
+  /// Waits for all preference updates queued before this call to be written.
+  Future<void> flush() => _pendingWrite;
 
   Future<File?> _prefsFile() async {
     try {
@@ -122,7 +126,7 @@ class NovelReaderPrefsNotifier extends StateNotifier<NovelReaderPrefs> {
   void _update(NovelReaderPrefs next) {
     _dirty = true;
     state = next;
-    _persist(next);
+    _pendingWrite = _pendingWrite.then((_) => _persist(next));
   }
 
   void setTheme(NovelTheme theme) => _update(state.copyWith(theme: theme));

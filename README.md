@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Web-Next.js%2015-black?logo=next.js" alt="Next.js" />
+  <img src="https://img.shields.io/badge/Web-Next.js%2016-black?logo=next.js" alt="Next.js" />
   <img src="https://img.shields.io/badge/Mobile-Flutter%203-blue?logo=flutter" alt="Flutter" />
-  <img src="https://img.shields.io/badge/Desktop-Electron%2034-blue?logo=electron" alt="Electron" />
+  <img src="https://img.shields.io/badge/Desktop-Electron%2045-blue?logo=electron" alt="Electron" />
   <img src="https://img.shields.io/badge/API-Hono%20%2B%20Node.js-orange?logo=hono" alt="Hono" />
   <img src="https://img.shields.io/badge/DB-SQLite%20%2F%20PostgreSQL-blue?logo=sqlite" alt="SQLite / PostgreSQL" />
   <img src="https://img.shields.io/badge/Monorepo-Turborepo%20%2B%20pnpm-179297?logo=turborepo" alt="Turborepo" />
@@ -23,8 +23,8 @@ Titanhub 是一个面向 ACG 内容消费者的跨平台聚合平台。用户无
 
 项目采用 **Turborepo monorepo** 架构，包含四个核心子工程：
 
-- **Web 前端** — Next.js 15 (App Router) + React 19 + Tailwind CSS v4 + GSAP 动效
-- **Windows 桌面端** — Electron 34，内置 Web 前端与 API 服务，SQLite 保存本地资料，可选 WebDAV 手动同步
+- **Web 前端** — Next.js 16 (App Router) + React 19 + Tailwind CSS v4 + GSAP 动效
+- **Windows 桌面端** — Electron 45，内置 Web 前端与 API 服务，SQLite 保存本地资料，可选 WebDAV 手动同步
 - **移动端** — Flutter 3 (Riverpod + Drift 本地数据库 + media_kit 播放器)
 - **API 后端** — Hono (Bun/Node.js 双运行时) + Drizzle ORM + PostgreSQL
 
@@ -32,7 +32,7 @@ Titanhub 是一个面向 ACG 内容消费者的跨平台聚合平台。用户无
 
 ### 1. Wasm 沙箱插件引擎 (Plugin Sandbox)
 
-采用 `quickjs-emscripten` 在 WebAssembly 沙箱中安全执行第三方插件规则，通过 `cheerio` 解析桥实现原生 HTML DOM 操作。每个插件在隔离的 QuickJS 运行时中运行，主线程不受阻塞，恶意脚本无法访问宿主环境。
+采用 `quickjs-emscripten` 在 WebAssembly 沙箱中安全执行第三方插件规则，通过 `cheerio` 解析桥实现原生 HTML DOM 操作。Web/服务端插件运行于 QuickJS 沙箱，并通过受限宿主桥接访问网络。移动端采用独立 JS 兼容层；不同平台的隔离保证不同，仅导入可信来源。
 
 插件还支持 `xpath-sandbox`（XML Path 解析）和 `venera-adapter`（Venera 格式插件兼容），并提供 `plugin-adapter` 跨引擎适配层，同一套插件可在 Web Worker、Bun 后端和 Flutter 的 `flutter_js` 中运行。
 
@@ -60,22 +60,27 @@ Web 端内容卡片实现了 144Hz 锁帧的 GPU 加速 3D 悬停倾斜效果（
 
 内置弹幕路由（`/danmaku`），支持弹幕获取、发送和增强过滤。
 
-## 📥 客户端下载与使用指南 (v1.1.6)
+## 📥 客户端下载与使用指南
 
-当前最新版本为 [Titanhub v1.1.6](https://github.com/philo-max/Titanhub/releases/tag/v1.1.6)（Android `1.1.6+31`），提供 **Android arm64 APK**：
+公开正式版为 [v1.1.7](https://github.com/philo-max/Titanhub/releases/tag/v1.1.7)，
+当前主分支正在准备 v1.1.8，尚未发布。请以 [Releases](https://github.com/philo-max/Titanhub/releases/latest) 实际附件为准。
 
-1. 下载 [Titanhub-1.1.6-arm64-v8a.apk](https://github.com/philo-max/Titanhub/releases/download/v1.1.6/Titanhub-1.1.6-arm64-v8a.apk)。
-2. 在 Android 设备上直接安装即可，无需注册、无需连接电脑，收藏与观看、阅读进度保存在本机。
-3. 1.1.3 ~ 1.1.6 各版 Release 均只提供 Android APK，完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+| 平台 | v1.1.7 安装包 |
+|---|---|
+| Android | [APK](https://github.com/philo-max/Titanhub/releases/download/v1.1.7/Titanhub-v1.1.7-android.apk) |
+| Windows Electron | [EXE 安装包](https://github.com/philo-max/Titanhub/releases/download/v1.1.7/Titanhub-Setup-1.1.7-x64.exe) |
+| Windows Flutter | [ZIP](https://github.com/philo-max/Titanhub/releases/download/v1.1.7/Titanhub-windows-v1.1.7.zip) |
+| iOS | [未签名 IPA（仅供开发测试，无直接安装保证）](https://github.com/philo-max/Titanhub/releases/download/v1.1.7/Titanhub-v1.1.7-ios-unsigned.ipa) |
 
-**Windows 桌面端**最新安装包为 v1.1.2 的 [Titanhub-Setup-1.1.2-x64.exe](https://github.com/philo-max/Titanhub/releases/download/v1.1.2/Titanhub-Setup-1.1.2-x64.exe)（1.1.3 起桌面端版本号随版同步，但未再发布新安装包）：
+**Android 升级提醒：** 旧版 APK 的测试签名可能与后续正式签名不兼容。
+升级前请同步并确认收藏和进度可恢复；WebDAV 不包含插件配置、账号密码、
+下载文件等资料，不要在备份未验证时卸载旧版。见 [签名迁移说明](docs/android-signing.md)。
 
-1. 如已运行旧版，先正常退出程序，再运行安装向导；支持选择安装目录、创建快捷方式和系统卸载。
-2. 安装后直接打开，无需注册、安装 Node.js/PostgreSQL 或手动启动后端，即可使用本地收藏与观看、阅读进度。
+Windows Electron 安装后内置前端与后端，不需另外安装 Node.js/PostgreSQL。
+升级前请正常关闭旧版。播放快捷键包括空格暂停、左右键快进退 5 秒、
+上下键音量、M 静音和 F 全屏。
 
-播放页支持：空格播放/暂停、左右键快退/快进 5 秒、上下键调节音量 5%、M 静音、F 全屏。输入弹幕时不会触发播放器快捷键。
-
-iOS 与 Flutter Windows 是独立构建目标，目前未提供发布附件。需要自行构建时，请参阅下方开发说明；后续下载以 [Releases](https://github.com/philo-max/Titanhub/releases) 实际附件为准。
+[官网](https://philo-max.github.io/Titanhub/) · [官网源码](website/) · [更新日志](CHANGELOG.md)
 
 ### 1.1.6 更新说明（Android `1.1.6+31`）
 
@@ -116,7 +121,7 @@ WebDAV 已通过两个实际客户端界面的双向验证：电脑第 8 页同�
 >    *   **跨端续读**：先在当前设备保存进度并同步，再在另一台设备同步后打开同一来源的同一作品。同步是手动触发，并非实时推送；同名但来源不同的作品不会自动合并进度。漫画传递页码，视频传递播放位置。
 >    *   **可选远端**：在来源面板显式开启后才尝试服务器接口。真机需手动填写可访问的服务器地址；`10.0.2.2` 仅适用于 Android 模拟器访问电脑，不是真机默认服务。
 
-## Android 1.1.0 本地构建
+## Android 本地构建
 
 使用 Flutter 3.47.8、JDK 17 和 Android SDK；本地构建与测试按顺序执行，避免测试注册器覆盖发布构建的插件注册器。测试后执行正常的 `flutter build apk --release`，不要用 `--no-pub` 跳过发布插件注册表的刷新。
 
@@ -129,11 +134,11 @@ dart run flutter_launcher_icons -f flutter_launcher_icons_android.yaml
 flutter build apk --release
 ```
 
-输出 `apps/mobile/build/app/outputs/flutter-apk/app-release.apk`，当前为内部测试签名。正式分发前需要配置长期签名，私钥和 `key.properties` 不入库。移动端使用本地 JS 桥接，不能把桌面 Wasm 沙箱的兼容性与隔离保证直接等同于手机引擎。
+输出 `apps/mobile/build/app/outputs/flutter-apk/app-release.apk`，没有配置密钥时仅为内部测试签名，正式发布必须使用长期签名。[签名说明](docs/android-signing.md)，私钥和 `key.properties` 不入库。移动端使用本地 JS 桥接，不能把桌面 Wasm 沙箱的兼容性与隔离保证直接等同于手机引擎。
 
 ## Windows 本地资料与可选 WebDAV
 
-Windows 新安装或旧版升级请使用已发布的 **1.1.2** 安装包（目前最新的 Windows 安装包）。升级前先正常退出旧程序，无需清空本地资料；默认卸载也会保留用户资料。
+Windows 新安装或旧版升级请使用 [已发布的最新版安装包](https://github.com/philo-max/Titanhub/releases/latest)。升级前先正常退出旧程序，无需清空本地资料；默认卸载也会保留用户资料。
 
 首页、搜索和排行推荐已排除内置演示来源；部分来源失败时仍显示有效结果，可展开查看失败来源。Bangumi 提供番剧资料，不提供视频播放源，其他来源的播放和阅读能力仍需逐个适配、验证。来源可用性受站点规则与网络环境影响，搜索到内容不代表一定可以播放或阅读。
 
@@ -166,7 +171,7 @@ pnpm package:desktop
 ```
 Titanhub/
 ├── apps/
-│   ├── web/                     # Next.js 15 Web 前端
+│   ├── web/                     # Next.js 16 Web 前端
 │   │   ├── src/
 │   │   │   ├── app/             # App Router 页面 (anime/manga/novel/movie/search)
 │   │   │   ├── components/      # UI 组件 (MediaCard, VideoPlayer, DanmakuLayer...)
@@ -205,11 +210,11 @@ Titanhub/
 
 | 层级 | 技术选型 |
 |------|----------|
-| Web 框架 | Next.js 15 (App Router) + React 19 + TypeScript |
+| Web 框架 | Next.js 16 (App Router) + React 19 + TypeScript |
 | 样式 | Tailwind CSS v4 + GSAP 3 动画 |
 | 状态管理 | Zustand (Web) / Riverpod (Flutter) |
 | 移动端 | Flutter 3 + Dart + go_router + Drift (SQLite) |
-| Windows 桌面端 | Electron 34 + electron-builder (NSIS x64) |
+| Windows 桌面端 | Electron 45 + electron-builder (NSIS x64) |
 | API 框架 | Hono + tsx (Node) / Bun 双运行时 |
 | ORM | Drizzle ORM (type-safe schema → PostgreSQL migrations) |
 | 数据库 | SQLite (Electron 本地资料) / PostgreSQL 15 (独立服务) |
@@ -226,7 +231,7 @@ Titanhub/
 
 ### 前置要求
 
-- **Node.js** >= 20 & **pnpm** >= 9
+- **Node.js** 22 & **pnpm** 9（与仓库锁文件一致）
 - **Bun** >= 1.0 (可选，server 支持 Bun 运行时)
 - **Flutter** >= 3.x + Dart SDK (移动端)
 - **Docker & Docker Compose** (数据库服务)
@@ -234,20 +239,23 @@ Titanhub/
 ### 1. 启动数据库
 
 ```bash
-docker compose up -d
+cp .env.example .env
+# 编辑 .env，配置强随机 JWT_SECRET 和数据库密码后：
+docker compose up -d postgres
 ```
 
 ### 2. 安装依赖
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 ```
 
 ### 3. 配置环境变量
 
 ```bash
-cp .env.example .env
-# 编辑 .env，填入 DATABASE_URL 和 TOKEN_SECRET
+# 核对 .env 中 DATABASE_URL 与 JWT_SECRET；详见 docs/deployment.md
+# 在 shell 中设置 DATABASE_URL、JWT_SECRET 和 ALLOWED_ORIGIN
+pnpm --filter titanhub-server exec drizzle-kit migrate
 ```
 
 ### 4. 启动开发服务
@@ -272,6 +280,8 @@ flutter run
 pnpm run test
 ```
 
+独立 API 容器部署及数据库升级说明见 [Docker 部署文档](docs/deployment.md)。
+
 ## 插件系统
 
 Titanhub 的核心竞争力在于可扩展的插件架构。每个插件是一个独立的 JS 规则文件，运行在安全的 QuickJS Wasm 沙箱中，定义了如何解析特定数据源的 HTML 结构。
@@ -285,7 +295,7 @@ Titanhub 的核心竞争力在于可扩展的插件架构。每个插件是一�
 
 ## 项目结构说明
 
-- `apps/web` — 基于 Next.js 15 App Router 的 SPA，包含番剧/漫画/轻小说/影视四大内容模块的完整页面、GSAP 动画引擎、HLS 播放器和弹幕层。
+- `apps/web` — 基于 Next.js 16 App Router 的 SPA，包含番剧/漫画/轻小说/影视四大内容模块的完整页面、GSAP 动画引擎、HLS 播放器和弹幕层。
 - `apps/mobile` — Flutter 跨端客户端，使用 Riverpod 状态管理 + Drift 本地持久化 + media_kit 原生播放，支持 Android/iOS/桌面。
 - `apps/desktop` — Electron Windows 客户端，管理内置服务、本地会话、WebDAV 凭据与 NSIS 安装包。
 - `server` — 轻量 Hono API，提供聚合搜索、JWT 认证、追番同步、弹幕 CRUD，通过 Drizzle ORM 管理 PostgreSQL。
@@ -294,4 +304,4 @@ Titanhub 的核心竞争力在于可扩展的插件架构。每个插件是一�
 
 ## 许可证
 
-[MIT](LICENSE)
+原创新代码：[MIT](LICENSE)。第三方来源、适配代码和依赖另有许可边界，详见 [第三方许可声明](docs/third-party-notices.md)。

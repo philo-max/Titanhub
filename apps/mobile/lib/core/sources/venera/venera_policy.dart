@@ -31,3 +31,10 @@ bool veneraEnabledByDefault(String key) =>
     !isAdultVeneraKey(key) && !veneraNeedsLogin(key) && !veneraNeedsConfig(key);
 
 String veneraAccountSecretKey(String id) => 'titanhub.venera.account.$id';
+
+/// Only the explicitly self-hosted source types expose a network grant field.
+String? veneraPrivateOriginSetting(String key) => switch (key.toLowerCase()) {
+      'komga' || 'kavita' => 'base_url',
+      'lanraragi' => 'api',
+      _ => null,
+    };

@@ -291,8 +291,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       });
     }
     final selectedType = ref.watch(selectedMediaTypeProvider);
-    final searchResults =
-        ref.watch(searchMediaProvider((query: _searchQuery, type: selectedType)));
+    final searchActive = _searchQuery.isNotEmpty && TickerMode.valuesOf(context).enabled;
+    final searchResults = searchActive
+        ? ref.watch(searchMediaProvider((query: _searchQuery, type: selectedType)))
+        : const AsyncValue<SearchOutcome>.data(SearchOutcome.empty());
     final activeSources = ref.watch(activeSourcesProvider);
     final categorySources = ref.watch(typeSourcesProvider(selectedType));
     final typeSources = ref.watch(searchSourcesProvider(selectedType));

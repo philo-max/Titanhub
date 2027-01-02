@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/sandbox/local_plugin_runner.dart';
 import '../../core/sources/local_sources.dart';
 import '../../core/sources/venera/venera_source.dart';
+import '../../core/sources/venera/venera_models.dart';
 import '../../core/theme/app_theme.dart';
 import 'source_config_panels.dart';
 
@@ -92,6 +93,21 @@ class _SourceSettingsScreenState extends ConsumerState<SourceSettingsScreen> {
   }
 
   Future<void> _save() => _run((source) async {
+        if (_edits.containsKey(source.privateOriginSetting)) {
+          final raw = '${_edits[source.privateOriginSetting]}';
+          final uri = Uri.tryParse(raw.trim());
+          if (uri != null && {'http', 'https'}.contains(uri.scheme) && uri.host.isNotEmpty && uri.userInfo.isEmpty) {
+            final approved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+              title: const Text('授权来源访问服务器'),
+              content: Text('允许此来源连接 ${uri.origin}（包括该地址所在的局域网）。仅授权这个服务器；请确认它是你自己的可信服务器。'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('授权并保存')),
+              ],
+            ));
+            if (approved != true) throw const VeneraException('未授权服务器访问，设置未保存');
+          }
+        }
         for (final entry in _edits.entries) {
           await source.saveSetting(entry.key, entry.value);
         }
@@ -216,6 +232,9 @@ class _SourceSettingsScreenState extends ConsumerState<SourceSettingsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               label,
+              if (item.key == _source?.privateOriginSetting)
+                const Text('局域网服务器需要重新填写地址并授权保存。仅连接所授权的服务器。',
+                    style: TextStyle(color: AppTheme.textTertiary, fontSize: 11)),
               TextField(
                 key: Key('setting-${item.key}'),
                 controller: _inputFor(item),

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
 import { requireAuth, signUserToken } from './jwt';
-import { requirePluginAdmin, isAdminUsername } from './admin';
+import { requirePluginAdmin } from './admin';
 import { initLocalSession, resetLocalSession } from './local-session';
 
 // Controllable fake user row returned by the mocked drizzle select chain.
@@ -78,24 +78,24 @@ describe('requirePluginAdmin (cloud mode)', () => {
     expect(res.status).toBe(200);
   });
 
-  it('allows a user on the TITANHUB_ADMIN_USERNAMES allowlist even with role=user', async () => {
+  it('denies a self-registered user matching the old username allowlist', async () => {
     process.env.TITANHUB_ADMIN_USERNAMES = 'Boss, second-admin';
     dbState.user = { username: 'boss', role: 'user' };
     const res = await buildApp().request('/api/plugins', {
       method: 'POST',
       headers: { Authorization: await bearer('user-boss') },
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
   });
 
-  it('allows a user on the TITANHUB_ADMIN_EMAILS alias allowlist', async () => {
+  it('denies a self-registered user matching the old email alias allowlist', async () => {
     process.env.TITANHUB_ADMIN_EMAILS = 'operator';
     dbState.user = { username: 'operator', role: 'user' };
     const res = await buildApp().request('/api/plugins', {
       method: 'POST',
       headers: { Authorization: await bearer('user-op') },
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
   });
 
   it('forbids a token whose user no longer exists (403, fail closed)', async () => {
@@ -130,21 +130,5 @@ describe('requirePluginAdmin (desktop local mode)', () => {
       headers: { Authorization: `Bearer ${LOCAL_TOKEN}` },
     });
     expect(res.status).toBe(200);
-  });
-});
-
-describe('isAdminUsername', () => {
-  afterEach(() => {
-    delete process.env.TITANHUB_ADMIN_USERNAMES;
-    delete process.env.TITANHUB_ADMIN_EMAILS;
-  });
-
-  it('matches case-insensitively and trims whitespace', () => {
-    process.env.TITANHUB_ADMIN_USERNAMES = '  Boss ,alice ';
-    expect(isAdminUsername('boss')).toBe(true);
-    expect(isAdminUsername('ALICE')).toBe(true);
-    expect(isAdminUsername('mallory')).toBe(false);
-    expect(isAdminUsername('')).toBe(false);
-    expect(isAdminUsername(null)).toBe(false);
   });
 });

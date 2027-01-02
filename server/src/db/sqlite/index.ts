@@ -52,7 +52,12 @@ export async function getSqliteStorage(customPath?: string): Promise<SqliteStora
     return storage;
   })();
 
-  return sqliteInitPromise;
+  try {
+    return await sqliteInitPromise;
+  } finally {
+    // Transient initialization failures must not poison future retries.
+    sqliteInitPromise = null;
+  }
 }
 
 /**
@@ -64,8 +69,8 @@ export function resetSqliteStorage(): void {
       sqliteInstance.close();
     } catch {}
     sqliteInstance = null;
-    sqliteInitPromise = null;
   }
+  sqliteInitPromise = null;
 }
 
 export function mapSqliteRowToPlugin(row: SQLitePluginRow) {

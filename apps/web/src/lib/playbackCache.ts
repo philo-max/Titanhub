@@ -1,7 +1,6 @@
 'use client';
 
 import { API_BASE } from './config';
-import { DanmakuComment } from '@/components/DanmakuLayer';
 
 export interface VideoSource {
   quality: string;
@@ -10,7 +9,6 @@ export interface VideoSource {
 
 export interface CachedPlaybackData {
   sources?: VideoSource[];
-  comments?: DanmakuComment[];
   images?: string[];
   timestamp: number;
 }
@@ -33,10 +31,10 @@ function getCacheKey(pluginId: string, chapterId: string): string {
 
 export const playbackCache = {
   /**
-   * Pre-fetches playback resources (video/danmaku for anime, images list for manga),
+   * Pre-fetches playback resources (video for anime, images list for manga),
    * storing them in memory cache.
    */
-  async prefetch(pluginId: string, mediaId: string, chapterId: string, mediaType: 'anime' | 'manga'): Promise<void> {
+  async prefetch(pluginId: string, _mediaId: string, chapterId: string, mediaType: 'anime' | 'manga'): Promise<void> {
     const key = getCacheKey(pluginId, chapterId);
     
     // If it's already prefetching or cached, don't duplicate request
@@ -60,16 +58,12 @@ export const playbackCache = {
           });
         }
       } else {
-        // Fire fetch calls concurrently for anime
-        const [videoRes, danmakuRes] = await Promise.all([
-          fetch(`${API_BASE}/api/plugins/${pluginId}/video/${chapterId}`).then(r => r.json()),
-          fetch(`${API_BASE}/api/danmaku/${pluginId}/${mediaId}/${chapterId}`).then(r => r.json())
-        ]);
+        // Danmaku is fetched on actual playback; it must never delay cache warmup.
+        const videoRes = await fetch(`${API_BASE}/api/plugins/${pluginId}/video/${chapterId}`).then(r => r.json());
 
         if (videoRes && videoRes.videos && videoRes.videos.length > 0) {
           cache.set(key, {
             sources: videoRes.videos,
-            comments: danmakuRes.comments || [],
             timestamp: Date.now()
           });
         }

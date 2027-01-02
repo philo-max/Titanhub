@@ -85,7 +85,7 @@ historyRoute.post('/', async (c) => {
         watchedAt,
       })
       .onConflictDoUpdate({
-        target: [history.userId, history.mediaId, history.chapterId],
+        target: [history.userId, history.mediaType, history.pluginId, history.mediaId, history.chapterId],
         set: {
           chapterNo: sql`EXCLUDED.chapter_no`,
           title: sql`EXCLUDED.title`,

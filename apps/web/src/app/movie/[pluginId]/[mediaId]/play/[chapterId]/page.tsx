@@ -13,7 +13,7 @@ import dynamic from 'next/dynamic';
 import { DanmakuComment } from '@/components/DanmakuLayer';
 import { useSyncStore, type TrackingLog } from '@/stores/syncStore';
 import { findResumeLog } from '@/lib/resume-position';
-import { useAuthStore } from '@/stores/authStore';
+import { fetchDanmaku, sendDanmaku } from '@/lib/danmaku-request';
 import { API_BASE } from '@/lib/config';
 import { playbackCache } from '@/lib/playbackCache';
 import type { Chapter } from '@titanhub/plugin-types';
@@ -91,7 +91,6 @@ function MoviePlayPageContent({ params }: { params: Promise<Params> }) {
       
       if (cached && cached.sources) {
         setSources(cached.sources);
-        setComments(cached.comments || []);
         setLoading(false);
         setError('');
         
@@ -140,12 +139,7 @@ function MoviePlayPageContent({ params }: { params: Promise<Params> }) {
         const activeCh = list.find((c) => c.id === chapterId) || null;
         setCurrentChapter(activeCh);
 
-        // 3. Fetch mock danmaku list
-        const danmakuRes = await fetch(
-          `${API_BASE}/api/danmaku/${pluginId}/${mediaId}/${chapterId}`
-        );
-        const danmakuData = await danmakuRes.json();
-        setComments(danmakuData.comments || []);
+
       } catch (err: any) {
         setError(err.message || '加载播放资源失败。');
       } finally {
@@ -154,6 +148,16 @@ function MoviePlayPageContent({ params }: { params: Promise<Params> }) {
     };
 
     fetchPlaybackData();
+  }, [pluginId, mediaId, chapterId]);
+
+  // Comments are deliberately loaded independently of the video and cache:
+  // a failed request cannot prevent playback, and replay reads saved comments.
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchDanmaku({ pluginId, mediaId, chapterId }, controller.signal)
+      .then((loaded) => { if (!controller.signal.aborted) setComments(loaded); })
+      .catch(() => {});
+    return () => controller.abort();
   }, [pluginId, mediaId, chapterId]);
 
   // GSAP Entrance Animations
@@ -182,18 +186,8 @@ function MoviePlayPageContent({ params }: { params: Promise<Params> }) {
     }
   };
 
-  const handleSendComment = (text: string, time: number) => {
-    const token = useAuthStore.getState().token;
-    if (!token) return;
-    fetch(`${API_BASE}/api/danmaku`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ pluginId, mediaId, chapterId, time, text, color: '#FFFF33' }),
-    }).catch(() => {});
-  };
+  const handleSendComment = (text: string, time: number) =>
+    sendDanmaku({ pluginId, mediaId, chapterId }, text, time);
 
   const handleBack = (e: React.MouseEvent) => {
     e.preventDefault();

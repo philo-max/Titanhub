@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as html_parser;
 
+import '../../sandbox/search_invocation.dart';
+
 /// Built-in Mainland-reachable Chinese light novel source (`www.linovelib.com`)
 /// covering Dengeki Bunko, Kadokawa, GA Bunko, MF Bunko J, etc.
 class LinovelibSource {
@@ -45,7 +47,7 @@ class LinovelibSource {
     bool preferMirrors = true,
   }) async {
     if (_hasCustomDio || path.startsWith('http://') || path.startsWith('https://')) {
-      final res = await _dio.get<String>(path);
+      final res = await _dio.get<String>(path, cancelToken: searchInvocationToken);
       return res.data ?? '';
     }
     final normalizedPath = path.startsWith('/') ? path : '/$path';
@@ -57,6 +59,7 @@ class LinovelibSource {
       try {
         final res = await _dio.get<String>(
           '$host$normalizedPath',
+          cancelToken: searchInvocationToken,
           options: Options(headers: {'Referer': '$host/'}),
         );
         final body = res.data ?? '';
@@ -64,6 +67,10 @@ class LinovelibSource {
           return body;
         }
       } catch (e) {
+        if ((e is DioException && e.type == DioExceptionType.cancel) ||
+            searchInvocationToken?.isCancelled == true) {
+          rethrow;
+        }
         lastError = e;
       }
     }
@@ -177,13 +184,18 @@ class LinovelibSource {
       ];
       final path = '${rankPaths[(safePage - 2) % rankPaths.length]}/$safePage.html';
       try {
-        final res = await _dio.get<String>(path);
+        final res = await _dio.get<String>(path, cancelToken: searchInvocationToken);
         final body = res.data ?? '';
         if (!_looksBlockedHtml(body)) {
           final items = parseListHtml(body);
           if (items.isNotEmpty) return items;
         }
-      } catch (_) {}
+      } catch (e) {
+        if ((e is DioException && e.type == DioExceptionType.cancel) ||
+            searchInvocationToken?.isCancelled == true) {
+          rethrow;
+        }
+      }
       // 若榜单页被限流，则基于缓存目录做确定性轮换偏移，确保「换一批」能看到不同作品
       final base = await explore(forceRefresh: forceRefresh, page: 1);
       if (base.length <= 1) return base;
@@ -199,7 +211,7 @@ class LinovelibSource {
         DateTime.now().difference(cachedAt) < _exploreCacheTtl) {
       return cached;
     }
-    final res = await _dio.get<String>('/S6/');
+    final res = await _dio.get<String>('/S6/', cancelToken: searchInvocationToken);
     final items = parseListHtml(res.data ?? '');
     if (items.isNotEmpty) {
       _exploreCache = items;
@@ -225,6 +237,7 @@ class LinovelibSource {
       final res = await _dio.post<String>(
         '/S6/',
         data: {'searchkey': q},
+        cancelToken: searchInvocationToken,
         options: Options(
           contentType: Headers.formUrlEncodedContentType,
           headers: const {'Referer': 'https://www.linovelib.com/S6/'},
@@ -235,13 +248,19 @@ class LinovelibSource {
         final parsed = parseListHtml(body);
         if (parsed.isNotEmpty) return parsed;
       }
-    } catch (_) {}
+    } catch (e) {
+      if ((e is DioException && e.type == DioExceptionType.cancel) ||
+          searchInvocationToken?.isCancelled == true) {
+        rethrow;
+      }
+    }
 
     // 2. Try GET /S6/?searchkey=...
     try {
       final res = await _dio.get<String>(
         '/S6/',
         queryParameters: {'searchkey': q},
+        cancelToken: searchInvocationToken,
         options: Options(
           headers: const {'Referer': 'https://www.linovelib.com/S6/'},
         ),
@@ -251,7 +270,12 @@ class LinovelibSource {
         final parsed = parseListHtml(body);
         if (parsed.isNotEmpty) return parsed;
       }
-    } catch (_) {}
+    } catch (e) {
+      if ((e is DioException && e.type == DioExceptionType.cancel) ||
+          searchInvocationToken?.isCancelled == true) {
+        rethrow;
+      }
+    }
 
     // 3. Fall back to filtering cached /S6/ catalog
     final catalog = await explore();

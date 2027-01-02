@@ -1,30 +1,48 @@
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: titanhub-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password123}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-titanhub}
+    # Loopback-only for local development; the API uses the internal network.
     ports:
-      - '5432:5432'
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 15
     restart: unless-stopped
 
   server:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: titanhub-server
     environment:
+      HOST: 0.0.0.0
       PORT: 3001
-      DATABASE_URL: postgres://postgres:password123@postgres:5432/titanhub
-      JWT_SECRET: ${JWT_SECRET:-super-secret-jwt-key}
+      PGHOST: postgres
+      PGPORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-titanhub}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:3000}
     ports:
-      - '3001:3001'
+      - '127.0.0.1:${TITANHUB_HOST_PORT:-3001}:3001'
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:3001/api/health", {signal: AbortSignal.timeout(4000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))']
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    init: true
     restart: unless-stopped
 
 volumes:

@@ -11,6 +11,7 @@ import {
   real,
   boolean,
   unique,
+  jsonb,
 } from 'drizzle-orm/pg-core';
 
 export const mediaTypeEnum = pgEnum('media_type', ['anime', 'manga', 'novel', 'movie']);
@@ -26,9 +27,8 @@ export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
   username: varchar('username', { length: 32 }).unique().notNull(),
   password: varchar('password', { length: 255 }), // bcrypt hash
-  // 'user' | 'admin' — admins may mutate global plugins in cloud deployments.
-  // Granted via the TITANHUB_ADMIN_USERNAMES / TITANHUB_ADMIN_EMAILS allowlist
-  // (see src/auth/admin.ts); defaults to 'user' for every existing account.
+  // 'user' | 'admin' — only operators may provision an admin account.
+  // Existing accounts default to 'user'.
   role: varchar('role', { length: 16 }).default('user').notNull(),
   avatarUrl: text('avatar_url'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
@@ -48,16 +48,14 @@ export const tracking = pgTable(
     chapterNo: integer('chapter_no').default(0).notNull(),
     chapterId: varchar('chapter_id', { length: 255 }), // current chapter identifier
     progress: doublePrecision('progress').default(0.0).notNull(), // 0.0 to 1.0
+    position: doublePrecision('position'),
     status: trackingStatusEnum('status').default('watching').notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
   },
   (table) => {
     return [
       // Unique tracking progress entry per user and media item
-      {
-        name: 'user_media_tracking_unique',
-        columns: [table.userId, table.mediaId],
-      },
+      unique('user_media_tracking_unique').on(table.userId, table.mediaType, table.pluginId, table.mediaId),
     ];
   }
 );
@@ -77,10 +75,7 @@ export const favorites = pgTable(
   },
   (table) => {
     return [
-      {
-        name: 'user_media_favorites_unique',
-        columns: [table.userId, table.mediaId],
-      },
+      unique('user_media_favorites_unique').on(table.userId, table.mediaType, table.pluginId, table.mediaId),
     ];
   }
 );
@@ -154,7 +149,18 @@ export const history = pgTable(
   (table) => {
     return [
       // One history row per user + media + chapter; rewatching refreshes it
-      unique('user_media_chapter_history_unique').on(table.userId, table.mediaId, table.chapterId),
+      unique('user_media_chapter_history_unique').on(table.userId, table.mediaType, table.pluginId, table.mediaId, table.chapterId),
     ];
   }
 );
+
+// Exact legacy duplicates archived before installing the full media-key constraints.
+// No user-facing route reads these migration recovery records.
+export const syncIdentityConflicts = pgTable('sync_identity_conflicts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }).notNull(),
+  sourceTable: varchar('source_table', { length: 16 }).notNull(),
+  originalId: uuid('original_id').notNull(),
+  originalRow: jsonb('original_row').notNull(),
+  archivedAt: timestamp('archived_at').defaultNow().notNull(),
+});

@@ -40,9 +40,9 @@ void main() {
           throwsA(isA<KazumiRuleException>()));
     });
 
-    test('内置快照 18 份规则全部可解析且 ID 与目录一致', () {
+    test('内置快照 22 份规则全部可解析且 ID 与目录一致', () {
       final index = jsonDecode(File('assets/kazumi/index.json').readAsStringSync()) as List;
-      expect(index.length, 18);
+      expect(index.length, 22);
       for (final item in index) {
         final entry = KazumiCatalogEntry.fromIndexEntry(item, 'https://a/');
         final rule = bundledRule(entry.name);

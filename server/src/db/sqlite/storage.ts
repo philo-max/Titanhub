@@ -13,7 +13,12 @@ export class SqliteStorage {
   private autoPersist: boolean;
   private isClosed = false;
 
-  private constructor(db: SqlDatabase, dbPath: string, autoPersist = true) {
+  private constructor(
+    db: SqlDatabase,
+    dbPath: string,
+    private readonly restoreDatabase: (bytes: Uint8Array) => SqlDatabase,
+    autoPersist = true
+  ) {
     this.db = db;
     this.dbPath = dbPath;
     this.autoPersist = autoPersist;
@@ -58,7 +63,7 @@ export class SqliteStorage {
       fs.writeFileSync(resolvedPath, initialData);
     }
 
-    return new SqliteStorage(db, resolvedPath, autoPersist);
+    return new SqliteStorage(db, resolvedPath, bytes => new SQL.Database(bytes), autoPersist);
   }
 
   /**
@@ -101,24 +106,26 @@ export class SqliteStorage {
    * Execute raw SQL statements (e.g. DDL / multiple statements).
    */
   exec(sql: string): void {
-    this.db.exec(sql);
     if (this.autoPersist && !this.inTransaction) {
-      this.persist();
+      this.transaction(() => this.exec(sql));
+      return;
     }
+    this.db.exec(sql);
   }
 
   /**
    * Run a single parameterized statement (INSERT, UPDATE, DELETE).
    */
   run(sql: string, params: any[] = []): void {
+    if (this.autoPersist && !this.inTransaction) {
+      this.transaction(() => this.run(sql, params));
+      return;
+    }
     const stmt = this.db.prepare(sql);
     try {
       stmt.run(params);
     } finally {
       stmt.free();
-    }
-    if (this.autoPersist && !this.inTransaction) {
-      this.persist();
     }
   }
 
@@ -155,21 +162,30 @@ export class SqliteStorage {
       return fn();
     }
 
-    this.inTransaction = true;
+    // sql.js commits in memory before an atomic file replacement; SQL
+    // ROLLBACK alone cannot undo a COMMIT when export/rename later fails.
+    // Keep a pre-transaction image so a failed durable write cannot remain
+    // visible in memory or be persisted by an unrelated successful write.
+    const before = this.autoPersist ? this.db.export() : null;
     this.db.exec('BEGIN TRANSACTION');
+    this.inTransaction = true;
+    let committed = false;
     try {
       const result = fn();
       this.db.exec('COMMIT');
+      committed = true;
       this.inTransaction = false;
-      if (this.autoPersist) {
-        this.persist();
-      }
+      if (this.autoPersist) this.persist();
       return result;
     } catch (err) {
       this.inTransaction = false;
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {}
+      if (!committed) {
+        try { this.db.exec('ROLLBACK'); } catch {}
+      } else if (before !== null) {
+        const previous = this.restoreDatabase(before);
+        this.db.close();
+        this.db = previous;
+      }
       throw err;
     }
   }

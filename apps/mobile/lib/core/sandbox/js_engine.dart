@@ -4,6 +4,8 @@ import 'package:flutter_js/flutter_js.dart';
 import 'package:dio/dio.dart';
 import 'package:html/parser.dart' as parser;
 
+import 'search_invocation.dart';
+
 class JsEngine {
   static final RegExp _methodNamePattern = RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$');
 
@@ -129,20 +131,26 @@ class JsEngine {
     ''';
 
   late final JavascriptRuntime _runtime;
-  final _dio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 15),
-    receiveTimeout: const Duration(seconds: 15),
-    validateStatus: (_) => true,
-  ));
+  final bool _ownsDio;
+  final Dio _dio;
   final Map<String, Timer> _timeouts = {};
   final Set<String> _pendingRequests = {};
+  final Map<String, CancelToken> _requestTokens = {};
+  CancelToken? _activeCancelToken;
   final Duration callTimeout;
   bool _disposed = false;
   Future<void> _callQueue = Future<void>.value();
 
   static const Duration _runtimeGracePeriod = Duration(milliseconds: 250);
 
-  JsEngine({this.callTimeout = const Duration(seconds: 60)}) {
+  JsEngine({this.callTimeout = const Duration(seconds: 60), Dio? dio})
+      : _ownsDio = dio == null,
+        _dio = dio ??
+            Dio(BaseOptions(
+              connectTimeout: const Duration(seconds: 15),
+              receiveTimeout: const Duration(seconds: 15),
+              validateStatus: (_) => true,
+            )) {
     _runtime = getJavascriptRuntime(xhr: false);
     _setupBridge();
   }
@@ -154,9 +162,18 @@ class JsEngine {
       timer.cancel();
     }
     _timeouts.clear();
+    _cancelInFlightRequests('引擎已释放');
     _rejectPendingRequests();
-    _dio.close(force: true);
+    if (_ownsDio) _dio.close(force: true);
     Timer(_runtimeGracePeriod, _releaseRuntime);
+  }
+
+  void _cancelInFlightRequests(String reason) {
+    final tokens = _requestTokens.values.toList();
+    _requestTokens.clear();
+    for (final token in tokens) {
+      if (!token.isCancelled) token.cancel(reason);
+    }
   }
 
   void _releaseRuntime() {
@@ -310,9 +327,18 @@ class JsEngine {
     Map<String, dynamic> headers,
     dynamic body,
   ) async {
+    final reqToken = CancelToken();
+    _requestTokens[reqId] = reqToken;
+    if (_activeCancelToken?.isCancelled == true) {
+      _requestTokens.remove(reqId);
+      reqToken.cancel('搜索已取消');
+      _reject(reqId, '搜索已取消');
+      return;
+    }
     try {
       final response = await _dio.request(
         url,
+        cancelToken: reqToken,
         options: Options(
           method: method,
           headers: headers,
@@ -330,6 +356,7 @@ class JsEngine {
     _cancelTimeout(reqId);
     _timeouts[reqId] = Timer(duration, () {
       _timeouts.remove(reqId);
+      _requestTokens.remove(reqId)?.cancel('网络请求超时');
       _reject(reqId, '网络请求超时（${duration.inSeconds} 秒）');
     });
   }
@@ -340,6 +367,7 @@ class JsEngine {
 
   void _resolve(String reqId, int status, String body, [Map<String, List<String>>? headers]) {
     _cancelTimeout(reqId);
+    _requestTokens.remove(reqId);
     _pendingRequests.remove(reqId);
     final headerJson = <String, String>{};
     headers?.forEach((key, value) {
@@ -352,6 +380,7 @@ class JsEngine {
 
   void _reject(String reqId, String message) {
     _cancelTimeout(reqId);
+    _requestTokens.remove(reqId);
     _pendingRequests.remove(reqId);
     _evaluate('globalThis._rejectRequest(${jsonEncode(reqId)}, ${jsonEncode(message)})');
   }
@@ -485,11 +514,16 @@ class JsEngine {
   }
 
   /// Calls a method on the loaded plugin and returns the result parsed into Dart objects
-  Future<dynamic> callPluginMethod(String methodName, [List<dynamic>? args]) {
+  Future<dynamic> callPluginMethod(
+    String methodName, [
+    List<dynamic>? args,
+    CancelToken? cancelToken,
+  ]) {
+    final effectiveToken = cancelToken ?? searchInvocationToken;
     final completer = Completer<dynamic>();
     _callQueue = _callQueue.catchError((_) {}).then((_) async {
       try {
-        completer.complete(await _callPluginMethodLocked(methodName, args));
+        completer.complete(await _callPluginMethodLocked(methodName, args, effectiveToken));
       } catch (e, st) {
         completer.completeError(e, st);
       }
@@ -497,29 +531,59 @@ class JsEngine {
     return completer.future;
   }
 
-  Future<dynamic> _callPluginMethodLocked(String methodName, [List<dynamic>? args]) async {
+  Future<dynamic> _callPluginMethodLocked(
+    String methodName,
+    List<dynamic>? args,
+    CancelToken? cancelToken,
+  ) async {
     if (_disposed) {
       throw StateError('引擎已释放，无法调用插件方法');
+    }
+    if (cancelToken?.isCancelled == true) {
+      throw cancelToken!.cancelError!;
     }
     if (!isValidMethodName(methodName)) {
       throw Exception('非法插件方法名: $methodName');
     }
-    final evalRes = await _runtime.evaluateAsync(buildPluginCallScript(methodName, args));
-    if (evalRes.isError) {
-      throw Exception(extractErrorMessage(evalRes.stringResult));
-    }
-    JsEvalResult promiseRes;
+    _activeCancelToken = cancelToken;
+    var active = true;
+    final done = Completer<JsEvalResult>();
+    final timer = Timer(callTimeout, () {
+      _cancelInFlightRequests('插件方法调用超时');
+      if (!done.isCompleted) {
+        done.completeError(Exception('插件方法 $methodName 调用超时（${callTimeout.inMilliseconds} 毫秒）'));
+      }
+    });
+    cancelToken?.whenCancel.then((error) {
+      if (!active) return;
+      _cancelInFlightRequests('搜索已取消');
+      if (!done.isCompleted) done.completeError(error);
+    });
     try {
-      promiseRes = await _runtime.handlePromise(evalRes).timeout(callTimeout);
-    } on TimeoutException {
-      throw Exception('插件方法 $methodName 调用超时（${callTimeout.inMilliseconds} 毫秒）');
-    } catch (error) {
-      throw Exception(extractErrorMessage(_stringifyThrown(error)));
+      final evalRes = await _runtime.evaluateAsync(buildPluginCallScript(methodName, args));
+      if (evalRes.isError) {
+        throw Exception(extractErrorMessage(evalRes.stringResult));
+      }
+      _runtime.handlePromise(evalRes).then(
+        (res) {
+          if (!done.isCompleted) done.complete(res);
+        },
+        onError: (Object error) {
+          if (!done.isCompleted) done.completeError(Exception(extractErrorMessage(_stringifyThrown(error))));
+        },
+      );
+      final promiseRes = await done.future;
+      if (promiseRes.isError) {
+        throw Exception(extractErrorMessage(promiseRes.stringResult));
+      }
+      return decodePluginCallResult(promiseRes.stringResult);
+    } finally {
+      active = false;
+      timer.cancel();
+      if (identical(_activeCancelToken, cancelToken)) {
+        _activeCancelToken = null;
+      }
     }
-    if (promiseRes.isError) {
-      throw Exception(extractErrorMessage(promiseRes.stringResult));
-    }
-    return decodePluginCallResult(promiseRes.stringResult);
   }
 
   static String _stringifyThrown(Object error) {
