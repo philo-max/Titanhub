@@ -35,6 +35,9 @@ class _GuardedRuntime extends QuickJsRuntime2 {
   // createBoundedVeneraRuntime instead.
   _GuardedRuntime() : super(stackSize: 1024 * 1024);
   Pointer<qjs.JSRuntime>? _pointer;
+  // Android links malloc_usable_size() for cumulative 64 MiB tracking; the
+  // prebuilt Linux test .so stubs js_def_malloc_usable_size() to 0, enforcing
+  // only single allocations exceeding 64 MiB (plus 8B per prior allocation).
   static const int maxMemoryBytes = 64 * 1024 * 1024;
   static const Duration maxSlice = Duration(seconds: 2);
 

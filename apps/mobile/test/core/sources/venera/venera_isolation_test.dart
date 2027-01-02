@@ -94,12 +94,17 @@ void main() {
     expect(ticks, greaterThan(2));
   }, timeout: const Timeout(Duration(seconds: 12)));
 
+  // Linux's prebuilt libquickjs_c_bridge_plugin.so stubs
+  // js_def_malloc_usable_size() to 0, so cumulative allocations only add 8B of
+  // overhead each; Android's libfastdev_quickjs_runtime.so links
+  // malloc_usable_size(). A single 65 MiB allocation proves JS_SetMemoryLimit(64
+  // MiB) is actively bound and enforced on both platforms.
   test('bounded worker enforces native 64 MiB memory limit',
       skip: !requireRunaway && (!(Platform.isAndroid || Platform.isLinux) || !quickJsAvailable()), () async {
     expect(Platform.isAndroid || Platform.isLinux, isTrue);
     final bad = fixtureSourceCode().replaceFirst('class FixtureSource extends ComicSource {',
-      'class FixtureSource extends ComicSource { constructor() { super(); const a = []; for (let i = 0; i < 48; i++) a.push(new ArrayBuffer(2 * 1024 * 1024)); }');
-    expect(bad, contains('new ArrayBuffer(2 * 1024 * 1024)'));
+      'class FixtureSource extends ComicSource { constructor() { super(); new ArrayBuffer(65 * 1024 * 1024); }');
+    expect(bad, contains('new ArrayBuffer(65 * 1024 * 1024)'));
     await expectLater(VeneraSession.create(code: bad, data: {}, cookies: VeneraCookieJar(),
       persist: (_, __) async {}, limits: const VeneraLimits(callTimeout: Duration(seconds: 5)),
       runtimeFactory: createVeneraRuntime, networkPolicy: VeneraNetworkPolicy(), sourceId: 'fixture-oom'),
