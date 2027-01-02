@@ -31,6 +31,21 @@ function request(path: string, body: Record<string, unknown>) {
   });
 }
 
+interface AuthResponse {
+  success: boolean;
+  token: string;
+  user: {
+    id: string;
+    username: string;
+    role: string;
+    avatarUrl?: string | null;
+  };
+}
+
+async function readJson<T>(response: Response): Promise<T> {
+  return (await response.json()) as T;
+}
+
 describe('cloud admin provisioning', () => {
   beforeEach(() => {
     database.row = null;
@@ -44,13 +59,13 @@ describe('cloud admin provisioning', () => {
     const response = await request('register', { username: 'operator', password: 'fixture-test-password', role: 'admin' });
     expect(response.status).toBe(200);
     expect(database.inserts[0]?.role).toBe('user');
-    expect((await response.json()).user.role).toBe('user');
+    expect((await readJson<AuthResponse>(response)).user.role).toBe('user');
   });
 
   it('login does not grant an admin role to a matching unprivileged account', async () => {
     database.row = { id: 'fixture-user', username: 'operator', password: await bcrypt.hash('fixture-test-password', 4), role: 'user' };
     const response = await request('login', { username: 'operator', password: 'fixture-test-password' });
     expect(response.status).toBe(200);
-    expect((await response.json()).user.role).toBe('user');
+    expect((await readJson<AuthResponse>(response)).user.role).toBe('user');
   });
 });

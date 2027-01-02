@@ -9,6 +9,40 @@ import danmakuEnhanced from './danmaku-enhanced';
 import { getSqliteStorage, resetSqliteStorage } from '../db/sqlite';
 import { initLocalSession, resetLocalSession } from '../auth/local-session';
 
+interface DanmakuComment {
+  id: string;
+  text: string;
+  time: number;
+  color: string;
+}
+
+interface DanmakuListResponse {
+  comments: DanmakuComment[];
+}
+
+interface DanmakuCreateResponse {
+  success: boolean;
+  comment: DanmakuComment;
+}
+
+interface DanmakuStatsResponse {
+  total: number;
+  activeUsers: number;
+  colorDistribution: Record<string, number>;
+  topComments: { text: string; count: number }[];
+  hotMoments: { startTime: number; endTime: number; density: number; label?: string }[];
+  computedAt?: string;
+}
+
+interface DanmakuHotspotsResponse {
+  hotspots: { position: number; intensity: number; time: number }[];
+  maxTime: number;
+}
+
+async function readJson<T>(response: Response): Promise<T> {
+  return (await response.json()) as T;
+}
+
 const app = new Hono();
 app.route('/api/danmaku', danmakuRoutes);
 app.route('/api/danmaku', danmakuEnhanced);
@@ -53,15 +87,15 @@ describe('desktop-local danmaku API', () => {
   it('empty GET does not synthesize comments; legacy seed remains stored but invisible', async () => {
     const storage = await getSqliteStorage();
     const response = await app.request(episode, { headers: auth() });
-    expect(await response.json()).toEqual({ comments: [] });
+    expect(await readJson<DanmakuListResponse>(response)).toEqual({ comments: [] });
     expect(storage.queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM danmaku')?.n).toBe(0);
     storage.run(
       'INSERT INTO danmaku (plugin_id, media_id, episode, time_offset, content, user_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [key.pluginId, key.mediaId, key.chapterId, 15, 'fake legacy', 'seed', new Date().toISOString()]
     );
-    expect(await (await app.request(episode, { headers: auth() })).json()).toEqual({ comments: [] });
-    expect((await (await app.request(enhanced('stats'), { headers: auth() })).json()).total).toBe(0);
-    expect(await (await app.request(enhanced('hotspots'), { headers: auth() })).json()).toEqual({ hotspots: [], maxTime: 600 });
+    expect(await readJson<DanmakuListResponse>(await app.request(episode, { headers: auth() }))).toEqual({ comments: [] });
+    expect((await readJson<DanmakuStatsResponse>(await app.request(enhanced('stats'), { headers: auth() }))).total).toBe(0);
+    expect(await readJson<DanmakuHotspotsResponse>(await app.request(enhanced('hotspots'), { headers: auth() }))).toEqual({ hotspots: [], maxTime: 600 });
     expect(storage.queryOne<{ n: number }>('SELECT COUNT(*) AS n FROM danmaku')?.n).toBe(1);
   });
 
@@ -70,25 +104,25 @@ describe('desktop-local danmaku API', () => {
     const storage = await getSqliteStorage();
     storage.run('INSERT INTO danmaku (plugin_id, media_id, episode, time_offset, content, user_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [key.pluginId, key.mediaId, key.chapterId, 12, 'legacy mock', 'seed', new Date().toISOString()]);
-    const sent: any[] = [];
+    const sent: DanmakuComment[] = [];
     for (let i = 0; i < 5; i++) {
       const res = await post({ ...key, time: 10 + i, text: ' genuine ', color: '#FFFF33' });
       expect(res.status).toBe(200);
-      sent.push((await res.json()).comment);
+      sent.push((await readJson<DanmakuCreateResponse>(res)).comment);
     }
     expect((await post({ ...key, pluginId: 'another-source', time: 10, text: 'different' })).status).toBe(200);
     resetSqliteStorage();
     await getSqliteStorage();
-    const list = await (await app.request(episode, { headers: auth() })).json();
+    const list = await readJson<DanmakuListResponse>(await app.request(episode, { headers: auth() }));
     expect(list.comments).toEqual(sent);
     expect(list.comments[0]).toMatchObject({ text: 'genuine', time: 10, color: '#FFFF33' });
-    const stats = await (await app.request(enhanced('stats'), { headers: auth() })).json();
+    const stats = await readJson<DanmakuStatsResponse>(await app.request(enhanced('stats'), { headers: auth() }));
     expect(stats).toMatchObject({
       total: 5, activeUsers: 1, colorDistribution: { '#FFFF33': 5 },
       topComments: [{ text: 'genuine', count: 5 }],
       hotMoments: [{ startTime: 0, endTime: 30, density: 5 }],
     });
-    expect(await (await app.request(enhanced('hotspots'), { headers: auth() })).json())
+    expect(await readJson<DanmakuHotspotsResponse>(await app.request(enhanced('hotspots'), { headers: auth() })))
       .toEqual({ hotspots: [{ position: 10 / 600, intensity: 1, time: 10 }], maxTime: 600 });
   });
 
@@ -102,6 +136,6 @@ describe('desktop-local danmaku API', () => {
     ]) {
       expect((await post(invalid)).status).toBe(400);
     }
-    expect(await (await app.request(episode, { headers: auth() })).json()).toEqual({ comments: [] });
+    expect(await readJson<DanmakuListResponse>(await app.request(episode, { headers: auth() }))).toEqual({ comments: [] });
   });
 });
