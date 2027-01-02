@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart';
 
@@ -76,7 +79,7 @@ List<MediaItem> _parseRemoteSearch(dynamic data, Set<String> localIds) {
 const Duration _searchSourceTimeout = Duration(seconds: 10);
 
 final searchMediaProvider =
-    FutureProvider.family<SearchOutcome, SearchRequest>((ref, request) async {
+    FutureProvider.autoDispose.family<SearchOutcome, SearchRequest>((ref, request) async {
   final trimmed = request.query.trim();
   if (trimmed.isEmpty) return const SearchOutcome.empty();
 
@@ -92,6 +95,53 @@ final searchMediaProvider =
   }
   final remoteEnabled = ref.watch(remoteEnabledProvider);
   final runner = ref.watch(localPluginRunnerProvider);
+  final active = <CancelToken>{};
+  var disposed = false;
+  ref.onDispose(() {
+    disposed = true;
+    for (final token in active.toList()) {
+      token.cancel('搜索已取消');
+    }
+  });
+
+  Future<T> search<T>(Future<T> Function(CancelToken) start) async {
+    if (disposed) {
+      throw DioException.requestCancelled(
+        requestOptions: RequestOptions(path: 'search'),
+        reason: '搜索已取消',
+      );
+    }
+    final token = CancelToken();
+    active.add(token);
+    final done = Completer<T>();
+    final timer = Timer(_searchSourceTimeout, () {
+      if (!done.isCompleted) {
+        done.completeError(const FormatException('搜索超时（10 秒）'));
+      }
+      if (!token.isCancelled) {
+        token.cancel('搜索超时（10 秒）');
+      }
+    });
+    token.whenCancel.then((error) {
+      if (!done.isCompleted) {
+        done.completeError(error);
+      }
+    });
+    Future<T>.sync(() => start(token)).then(
+      (value) {
+        if (!done.isCompleted) done.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!done.isCompleted) done.completeError(error, stack);
+      },
+    );
+    try {
+      return await done.future;
+    } finally {
+      timer.cancel();
+      active.remove(token);
+    }
+  }
   final items = <MediaItem>[];
   final failures = <String, String>{};
 
@@ -109,9 +159,12 @@ final searchMediaProvider =
                   (source.id == 'bangumi' || runner.hasVeneraSource(source.id)))
               ? trimmed
               : plainKeyword;
-          final List<dynamic> raw = await runner
-              .call(source.id, 'search', [argQuery])
-              .timeout(_searchSourceTimeout);
+          final raw = await search<dynamic>(
+            (token) => runner.search(source.id, argQuery, cancelToken: token),
+          );
+          if (raw is! List) {
+            return (items: const <MediaItem>[], error: null as String?);
+          }
           final found = <MediaItem>[];
           for (final entry in raw) {
             final map = Map<String, dynamic>.from(entry);
@@ -125,6 +178,7 @@ final searchMediaProvider =
         }
       }(),
   ]);
+  if (disposed) return const SearchOutcome.empty();
   for (var i = 0; i < sources.length; i++) {
     items.addAll(outcomes[i].items);
     final error = outcomes[i].error;
@@ -134,13 +188,18 @@ final searchMediaProvider =
   if (remoteEnabled && items.isEmpty) {
     try {
       final dio = ref.read(apiClientProvider);
-      final response = await dio.get('/api/aggregate/search', queryParameters: {
-        'q': trimmed,
-        if (filter.type != null) 'type': filter.type,
-      });
       final localIds = {for (final s in ref.read(localSourcesProvider)) s.id};
+      final response = await search((token) => dio.get(
+        '/api/aggregate/search',
+        cancelToken: token,
+        queryParameters: {
+          'q': trimmed,
+          if (filter.type != null) 'type': filter.type,
+        },
+      ));
       items.addAll(_parseRemoteSearch(response.data, localIds));
     } catch (error) {
+      if (disposed) return const SearchOutcome.empty();
       failures['服务器'] = '$error';
     }
   }
@@ -351,15 +410,45 @@ final autoMatchedSourcesProvider = FutureProvider.autoDispose
   ].take(8).toList();
   if (candidates.isEmpty) return const <MediaItem>[];
 
+  final activeTokens = <CancelToken>{};
+  var disposed = false;
+  ref.onDispose(() {
+    disposed = true;
+    for (final token in activeTokens.toList()) {
+      token.cancel('搜索已取消');
+    }
+  });
+
   final lower = query.toLowerCase();
   final perSource = await Future.wait<MediaItem?>([
     for (final source in candidates)
       () async {
+        if (disposed) return null;
+        final token = CancelToken();
+        activeTokens.add(token);
+        final done = Completer<dynamic>();
+        final timer = Timer(const Duration(seconds: 6), () {
+          if (!done.isCompleted) {
+            done.completeError(TimeoutException('搜索超时（6 秒）'));
+          }
+          if (!token.isCancelled) {
+            token.cancel('搜索超时（6 秒）');
+          }
+        });
+        token.whenCancel.then((error) {
+          if (!done.isCompleted) done.completeError(error);
+        });
+        Future<dynamic>.sync(() => runner.search(source.id, query, cancelToken: token)).then(
+          (value) {
+            if (!done.isCompleted) done.complete(value);
+          },
+          onError: (Object error, StackTrace stack) {
+            if (!done.isCompleted) done.completeError(error, stack);
+          },
+        );
         try {
-          final raw = await runner
-              .call(source.id, 'search', [query])
-              .timeout(const Duration(seconds: 6));
-          if (raw is! List || raw.isEmpty) return null;
+          final raw = await done.future;
+          if (disposed || raw is! List || raw.isEmpty) return null;
           Map<String, dynamic>? best;
           for (final entry in raw) {
             if (entry is! Map) continue;
@@ -379,6 +468,9 @@ final autoMatchedSourcesProvider = FutureProvider.autoDispose
           });
         } catch (_) {
           return null;
+        } finally {
+          timer.cancel();
+          activeTokens.remove(token);
         }
       }(),
   ]);

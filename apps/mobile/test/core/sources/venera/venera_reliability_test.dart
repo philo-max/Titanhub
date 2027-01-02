@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:titanhub/core/sources/venera/venera_host.dart';
+import 'package:titanhub/core/sources/venera/venera_image_proxy.dart';
 
 import 'venera_test_support.dart';
 
@@ -51,15 +52,24 @@ void main() {
 
     test('其他 key 的默认值来自快照，不受被覆盖 key 影响', () async {
       final h = SourceHarness.create(
-        [route('/ep/', (o, b) => FakeReply.text(jsonEncode({'pages': ['https://img.test/p.jpg']})))],
+        [
+          route('/ep/', (o, b) => FakeReply.text(jsonEncode({'pages': ['https://img.test/p.jpg']}))),
+          route('/p.jpg', (_, __) => FakeReply.text('ok')),
+        ],
         code: withInit('this.settings.domain = "https://moved.test"').replaceFirst(
           'return { images: JSON.parse(res.body).pages }',
           'return { images: JSON.parse(res.body).pages.map(p => p + "?q=" + this.loadSetting("quality")) }',
         ),
       );
       addTearDown(h.dispose);
+      addTearDown(VeneraImageProxy.instance.dispose);
       final urls = await h.source.call('getImages', ['c1::e1']) as List;
-      expect(urls.single, 'https://img.test/p.jpg?q=hd');
+      final client = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(() => client.close(force: true));
+      final response = await (await client.getUrl(Uri.parse(urls.single as String))).close();
+      expect(response.statusCode, HttpStatus.ok);
+      await response.drain<void>();
+      expect(h.adapter.requests.last.uri.toString(), 'https://img.test/p.jpg?q=hd');
     });
 
     test('已存储的设置优先于脚本改写和快照', () async {

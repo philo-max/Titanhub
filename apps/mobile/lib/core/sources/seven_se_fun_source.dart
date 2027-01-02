@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:html/dom.dart' show Document, Element, Text;
 import 'package:html/parser.dart' as html_parser;
 
+import '../sandbox/search_invocation.dart';
+
 class SevenSeFunSource {
   SevenSeFunSource({Dio? dio})
       : _dio = dio ?? _createDio(),
@@ -311,10 +313,15 @@ class SevenSeFunSource {
 
   Future<String> _fetchHtml(String url, {String? referer}) async {
     _ensureActive();
+    final cancelToken = searchInvocationToken;
+    if (cancelToken?.isCancelled == true) {
+      throw cancelToken!.cancelError!;
+    }
     final Response<List<int>> response;
     try {
       response = await _dio.get<List<int>>(
         url,
+        cancelToken: cancelToken,
         options: Options(
           responseType: ResponseType.bytes,
           validateStatus: (_) => true,
@@ -327,6 +334,7 @@ class SevenSeFunSource {
       );
     } on DioException catch (error) {
       final type = error.type;
+      if (type == DioExceptionType.cancel) rethrow;
       if (type == DioExceptionType.connectionTimeout ||
           type == DioExceptionType.receiveTimeout ||
           type == DioExceptionType.sendTimeout) {

@@ -163,8 +163,7 @@ class VeneraHost {
     timerCount = 0;
     lastResponse = null;
     lastFailure = null;
-    cancelPending();
-    _cancel = CancelToken();
+    if (_cancel.isCancelled) _cancel = CancelToken();
   }
 
   void cancelPending() {
@@ -291,6 +290,35 @@ class VeneraHost {
         jsonEncode(ok ? {'ok': true, 'v': value} : {'ok': false, 'e': '$value'});
     final token = _cancel;
     try {
+      final result = await _request(p, token);
+      if (!_closed && !token.isCancelled && identical(token, _cancel)) {
+        settle(id, reply({
+          'status': result.status,
+          'headers': result.headers,
+          'body': p['bytes'] == true ? base64Encode(result.bytes) : utf8.decode(result.bytes, allowMalformed: true),
+        }));
+      }
+    } on DioException catch (error) {
+      if (!_closed && !token.isCancelled && identical(token, _cancel)) settle(id, reply(_describe(error), ok: false));
+    } catch (error) {
+      if (!_closed && !token.isCancelled && identical(token, _cancel)) settle(id, reply(error, ok: false));
+    }
+  }
+
+  Future<({Uint8List bytes, String? contentType})> fetchImage(String url, Map<String, String> headers) async {
+    final result = await _request({'url': url, 'method': 'GET', 'headers': headers}, _cancel)
+        .timeout(limits.requestTimeout, onTimeout: () {
+      cancelPending();
+      throw const VeneraException('图片请求超时');
+    });
+    if (result.status < 200 || result.status >= 300 || result.bytes.isEmpty) {
+      throw VeneraException('图片上游响应异常（HTTP ${result.status}）');
+    }
+    return (bytes: result.bytes, contentType: result.headers['content-type']);
+  }
+
+  Future<({int status, Map<String, String> headers, Uint8List bytes})> _request(
+      Map<String, dynamic> p, CancelToken token) async {
       var uri = checkUrl('${p['url']}');
       final headers = <String, dynamic>{
         for (final e in Map<String, dynamic>.from(p['headers'] as Map? ?? const {}).entries)
@@ -316,7 +344,7 @@ class VeneraHost {
       }
       var method = '${p['method']}'.toUpperCase();
       late Response<ResponseBody> response;
-      late List<int> bytes;
+      late Uint8List bytes;
       for (var redirects = 0;; redirects++) {
         if (++requestCount > limits.maxRequests) {
           throw VeneraException('超过单次调用请求数上限（${limits.maxRequests}）');
@@ -336,7 +364,9 @@ class VeneraHost {
               followRedirects: false, validateStatus: (_) => true),
         );
         bytes = await _readBody(response, token);
-        if (token.isCancelled || !identical(token, _cancel)) return;
+        if (token.isCancelled || !identical(token, _cancel)) {
+          throw const VeneraException('请求已取消');
+        }
         final setCookies = response.headers.map['set-cookie'];
         if (setCookies != null && setCookies.isNotEmpty) {
           cookies.storeFromResponse(uri, setCookies);
@@ -375,35 +405,23 @@ class VeneraHost {
       final responseHeaders = <String, String>{
         for (final e in response.headers.map.entries) e.key.toLowerCase(): e.value.join(','),
       };
-      final asBytes = p['bytes'] == true;
-      if (!_closed && !token.isCancelled && identical(token, _cancel)) {
-        settle(id, reply({
-          'status': response.statusCode ?? 0,
-          'headers': responseHeaders,
-          'body': asBytes ? base64Encode(bytes) : utf8.decode(bytes, allowMalformed: true),
-        }));
-      }
-    } on DioException catch (error) {
-      if (!_closed && !token.isCancelled && identical(token, _cancel)) settle(id, reply(_describe(error), ok: false));
-    } catch (error) {
-      if (!_closed && !token.isCancelled && identical(token, _cancel)) settle(id, reply(error, ok: false));
-    }
+      return (status: response.statusCode ?? 0, headers: responseHeaders, bytes: bytes);
   }
 
-  Future<List<int>> _readBody(Response<ResponseBody> response, CancelToken token) async {
+  Future<Uint8List> _readBody(Response<ResponseBody> response, CancelToken token) async {
     final stream = response.data;
-    if (stream == null) return const [];
+    if (stream == null) return Uint8List(0);
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in stream.stream.timeout(limits.requestTimeout)) {
       if (token.isCancelled || !identical(token, _cancel)) throw const VeneraException('请求已取消');
-      bytes.add(chunk);
       totalBytes += chunk.length;
-      if (bytes.length > limits.maxResponseBytes) {
+      if (bytes.length + chunk.length > limits.maxResponseBytes) {
         throw const VeneraException('响应超过单个大小上限');
       }
       if (totalBytes > limits.maxTotalBytes) {
         throw const VeneraException('响应累计超过单次调用大小上限');
       }
+      bytes.add(chunk);
     }
     return bytes.takeBytes();
   }

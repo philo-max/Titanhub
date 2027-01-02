@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../sources/kazumi/kazumi_rule.dart';
@@ -10,6 +11,7 @@ import '../sources/venera/venera_models.dart';
 import '../sources/venera/venera_source.dart';
 import '../sources/venera/venera_store.dart';
 import 'js_engine.dart';
+import 'search_invocation.dart';
 
 class LocalPluginRunner {
   final Map<String, JsEngine> _engines = {};
@@ -144,7 +146,12 @@ class LocalPluginRunner {
     return const [];
   }
 
+  Future<dynamic> search(String pluginId, String query, {required CancelToken cancelToken}) =>
+      runSearchInvocation(cancelToken, () => call(pluginId, 'search', [query]));
+
   Future<dynamic> call(String pluginId, String method, List<dynamic> args) async {
+    final cancelled = searchInvocationToken?.cancelError;
+    if (cancelled != null) throw cancelled;
     if (pluginId == SevenSeFunSource.pluginId) {
       return _getNativeSource(pluginId).call(method, args);
     }
@@ -174,7 +181,7 @@ class LocalPluginRunner {
       }
     }
     final engine = await _getEngine(pluginId);
-    return await engine.callPluginMethod(method, args);
+    return await engine.callPluginMethod(method, args, searchInvocationToken);
   }
 
   void dispose() {

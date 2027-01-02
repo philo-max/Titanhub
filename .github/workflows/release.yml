@@ -84,6 +84,40 @@ jobs:
       - name: Run mobile tests
         working-directory: apps/mobile
         run: flutter test test
+      - name: Require native QuickJS worker isolation on Linux
+        working-directory: apps/mobile
+        env:
+          TITANHUB_REQUIRE_NATIVE_RUNAWAY: '1'
+        run: |
+          set -euo pipefail
+          # flutter test does not stage the locked flutter_js Linux plugin binary.
+          LIBQUICKJSC_TEST_PATH=$(python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from urllib.parse import urljoin, urlparse
+          from urllib.request import url2pathname
+
+          config = Path('.dart_tool/package_config.json').resolve()
+          package = next(p for p in json.loads(config.read_text())['packages'] if p['name'] == 'flutter_js')
+          root = Path(url2pathname(urlparse(urljoin(config.as_uri(), package['rootUri'])).path))
+          bridge = root / 'linux/shared/libquickjs_c_bridge_plugin.so'
+          if not bridge.is_file():
+              raise SystemExit(f'Locked flutter_js Linux bridge not found: {bridge}')
+          print(bridge)
+          PY
+          )
+          export LIBQUICKJSC_TEST_PATH
+          export LIBQUICKJSC_PATH="$LIBQUICKJSC_TEST_PATH"
+          flutter test --no-pub --reporter expanded \
+            --plain-name 'bounded worker rejects synchronous runaway without blocking UI isolate' \
+            test/core/sources/venera/venera_isolation_test.dart
+          flutter test --no-pub --reporter expanded \
+            test/core/sources/venera/venera_image_isolation_test.dart \
+            test/core/sources/venera/venera_contract_test.dart \
+            test/core/sources/venera/venera_host_api_test.dart \
+            test/core/sources/venera/venera_reliability_test.dart \
+            test/core/sources/venera/venera_image_proxy_test.dart \
+            test/features/media/search_provider_test.dart
 
   docker-smoke:
     name: Fresh PostgreSQL and Docker API smoke

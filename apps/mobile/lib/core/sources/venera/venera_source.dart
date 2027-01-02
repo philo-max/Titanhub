@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../../sandbox/search_invocation.dart';
 import '../../sync/webdav_config_store.dart';
 import 'venera_cookies.dart';
 import 'venera_engine.dart';
@@ -98,7 +99,9 @@ class VeneraSource {
   final int infoCacheMaxEntries;
   final Map<String, _InfoCacheEntry> _infoCache = {};
   final Map<String, Map<String, String>> _imageHeaders = {};
+  final VeneraNetworkPolicy _imageNetworkPolicy = VeneraNetworkPolicy();
   Future<VeneraSession>? _engineFuture;
+  Future<void> _callTail = Future.value();
   Future<void> _persistTail = Future.value();
   bool _disposed = false;
 
@@ -109,10 +112,11 @@ class VeneraSource {
   Future<VeneraSession> _engine() {
     final existing = _engineFuture;
     if (existing != null) {
-      return existing.then((engine) {
+      return existing.then((engine) async {
         if (engine.isUsable) return engine;
         engine.dispose();
-        _engineFuture = null;
+        await engine.waitForRetirement();
+        if (identical(_engineFuture, existing)) _engineFuture = null;
         return _engine();
       });
     }
@@ -141,6 +145,7 @@ class VeneraSource {
       // separate host-owned file is written only by the source settings UI.
       final networkPolicy = VeneraNetworkPolicy(allowedOrigin:
           configuredOrigin != null && grant['origin'] == configuredOrigin ? configuredOrigin : null);
+      _imageNetworkPolicy.allowedOrigin = networkPolicy.allowedOrigin;
       final engine = await VeneraSession.create(
         code: code,
         data: data,
@@ -197,13 +202,22 @@ class VeneraSource {
     });
   }
 
-  Future<Object?> _call(String method, [List<Object?> args = const []]) async {
-    final engine = await _engine();
-    try {
-      return await engine.call(method, args);
-    } on VeneraSourceException catch (error) {
-      throw VeneraException(_explain(error));
-    }
+  Future<Object?> _call(String method, [List<Object?> args = const []]) {
+    final cancelToken = method == 'searchPage' ? searchInvocationToken : null;
+    final next = _callTail.then((_) async {
+      final cancelled = cancelToken?.cancelError;
+      if (cancelled != null) throw cancelled;
+      final engine = await _engine();
+      final cancelledAfterCreate = cancelToken?.cancelError;
+      if (cancelledAfterCreate != null) throw cancelledAfterCreate;
+      try {
+        return await engine.call(method, args, cancelToken);
+      } on VeneraSourceException catch (error) {
+        throw VeneraException(_explain(error));
+      }
+    });
+    _callTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
   }
 
   String _explain(VeneraSourceException error) {
@@ -304,18 +318,28 @@ class VeneraSource {
         if (cookie != null) headers['Cookie'] = cookie;
       }
       final modifyScript = item['modifyImage']?.toString() ?? '';
-      if (modifyScript.isNotEmpty) {
+      if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+        try {
+          _imageNetworkPolicy.checkUrl(url);
+        } on VeneraException {
+          continue;
+        }
         final proxyUrl = await VeneraImageProxy.instance.register(
           url: url,
           headers: headers,
           modifyImageScript: modifyScript,
+          networkPolicy: _imageNetworkPolicy,
+          limits: limits,
+          dio: dio,
         );
         urls.add(proxyUrl);
-      } else {
-        if (_imageHeaders.length >= veneraMaxImageHeaderEntries) _imageHeaders.remove(_imageHeaders.keys.first);
-        _imageHeaders[url] = headers;
+      } else if (modifyScript.isEmpty && (uri == null || !uri.hasScheme)) {
         urls.add(url);
+      } else {
+        continue;
       }
+      if (_imageHeaders.length >= veneraMaxImageHeaderEntries) _imageHeaders.remove(_imageHeaders.keys.first);
+      _imageHeaders[url] = headers;
     }
     if (urls.isEmpty) throw const VeneraException('来源没有返回任何图片');
     return urls;
@@ -362,6 +386,7 @@ class VeneraSource {
     if (key == privateOriginSetting) {
       final origin = VeneraNetworkPolicy.configuredOrigin(value);
       // Revoke first, even when changing a private URL to an invalid URL.
+      _imageNetworkPolicy.allowedOrigin = null;
       await engine.setAllowedOrigin(null);
       await store.writeJsonMap(store.networkGrantFile(id), const {});
       final settings = engine.data.putIfAbsent('settings', () => <String, dynamic>{});
@@ -371,6 +396,7 @@ class VeneraSource {
       if (origin != null) {
         await store.writeJsonMap(store.networkGrantFile(id), {'origin': origin});
         await engine.setAllowedOrigin(origin);
+        _imageNetworkPolicy.allowedOrigin = origin;
       }
     } else {
       final settings = engine.data.putIfAbsent('settings', () => <String, dynamic>{});
@@ -412,6 +438,7 @@ class VeneraSource {
 
   void dispose() {
     _disposed = true;
+    _imageNetworkPolicy.allowedOrigin = null;
     final future = _engineFuture;
     _engineFuture = null;
     future?.then((engine) => engine.dispose(), onError: (_) {});

@@ -19,7 +19,8 @@ abstract class VeneraSession {
   VeneraCookieJar get cookies;
   List<String> get logs;
   bool get isUsable;
-  Future<Object?> call(String method, [List<Object?> args = const []]);
+  Future<Object?> call(String method, [List<Object?> args = const [], CancelToken? cancelToken]);
+  Future<void> waitForRetirement();
   Future<void> persistState();
   Future<void> setAllowedOrigin(String? origin);
   void cancel();
@@ -52,7 +53,8 @@ class _InlineSession implements VeneraSession {
   @override VeneraCookieJar get cookies => engine.host.cookies;
   @override List<String> get logs => engine.host.logs;
   @override bool get isUsable => engine.isUsable;
-  @override Future<Object?> call(String method, [List<Object?> args = const []]) => engine.call(method, args);
+  @override Future<Object?> call(String method, [List<Object?> args = const [], CancelToken? cancelToken]) => engine.call(method, args, cancelToken);
+  @override Future<void> waitForRetirement() async {}
   @override Future<void> persistState() => engine.host.persist(data, cookies);
   @override Future<void> setAllowedOrigin(String? origin) async { engine.host.networkPolicy.allowedOrigin = origin; }
   @override void cancel() => engine.cancel();
@@ -86,6 +88,7 @@ class _WorkerSession implements VeneraSession {
   final ReceivePort _exitPort = ReceivePort();
   final ReceivePort _errorPort = ReceivePort();
   final Completer<SendPort> _ready = Completer<SendPort>();
+  final Completer<void> _exited = Completer<void>();
   final Map<int, Completer<Object?>> _pending = {};
   Future<void> _serial = Future.value();
   Isolate? _isolate;
@@ -109,6 +112,7 @@ class _WorkerSession implements VeneraSession {
     session._port.listen(session._message);
     session._errorPort.listen((_) => session._stop(const VeneraException('来源运行时异常退出')));
     session._exitPort.listen((_) {
+      if (!session._exited.isCompleted) session._exited.complete();
       _quarantined.remove(sourceId);
       session._killTimer?.cancel();
       session._stop(const VeneraException('来源运行时已退出'), exited: true);
@@ -165,9 +169,14 @@ class _WorkerSession implements VeneraSession {
 
   @override bool get isUsable => !_closed;
 
-  Future<Object?> _request(Map<String, Object?> request) {
+  Future<Object?> _request(Map<String, Object?> request, [CancelToken? cancelToken]) {
     final complete = Completer<Object?>();
     _serial = _serial.catchError((_) {}).then((_) async {
+      final cancelled = cancelToken?.cancelError;
+      if (cancelled != null) {
+        complete.completeError(cancelled);
+        return;
+      }
       if (_closed) {
         complete.completeError(const VeneraException('来源运行时已终止，请重试'));
         return;
@@ -176,6 +185,14 @@ class _WorkerSession implements VeneraSession {
       final pending = Completer<Object?>();
       _pending[id] = pending;
       _target!.send({...request, 'id': id});
+      Timer? cancellationWatchdog;
+      cancelToken?.whenCancel.then((error) {
+        if (!identical(_pending[id], pending)) return;
+        _target!.send({'type': 'cancel', 'id': id});
+        cancellationWatchdog = Timer(const Duration(milliseconds: 500), () {
+          if (identical(_pending[id], pending)) _stop(error);
+        });
+      });
       try {
         complete.complete(await pending.future.timeout(_limits.callTimeout));
       } on TimeoutException {
@@ -185,13 +202,18 @@ class _WorkerSession implements VeneraSession {
         _stop(error);
       } catch (error) {
         complete.completeError(error);
+      } finally {
+        cancellationWatchdog?.cancel();
       }
     });
     return complete.future;
   }
 
-  @override Future<Object?> call(String method, [List<Object?> args = const []]) =>
-      _request({'type': 'call', 'method': method, 'args': args});
+  @override Future<Object?> call(String method, [List<Object?> args = const [], CancelToken? cancelToken]) =>
+      _request({'type': 'call', 'method': method, 'args': args}, cancelToken);
+
+  @override Future<void> waitForRetirement() =>
+      _exited.future.timeout(const Duration(milliseconds: 750), onTimeout: () {});
 
   @override Future<void> persistState() async {
     // Copy before entering the queue; the storage commit is acknowledged first.
@@ -246,10 +268,15 @@ Future<void> _veneraWorker(Map<String, Object?> args) async {
     );
     engine = worker;
     send.send({'type': 'ready', 'target': receive.sendPort, ..._snapshot(worker.host)});
+    final calls = <int, CancelToken>{};
     // Parent serializes requests. Stop remains able to cancel pending host IO.
     receive.listen((dynamic raw) async {
       final request = raw as Map;
       final type = request['type'];
+      if (type == 'cancel') {
+        calls[request['id']]?.cancel('搜索已取消');
+        return;
+      }
       if (type == 'stop') {
         worker.cancel();
         worker.dispose();
@@ -259,7 +286,13 @@ Future<void> _veneraWorker(Map<String, Object?> args) async {
       try {
         Object? value;
         if (type == 'call') {
-          value = await worker.call(request['method'] as String, List<Object?>.from(request['args'] as List));
+          final id = request['id'] as int;
+          final token = calls[id] = CancelToken();
+          try {
+            value = await worker.call(request['method'] as String, List<Object?>.from(request['args'] as List), token);
+          } finally {
+            calls.remove(id);
+          }
         } else if (type == 'state') {
           worker.host.data..clear()..addAll(Map<String, dynamic>.from(request['data'] as Map));
           worker.host.cookies.clear();

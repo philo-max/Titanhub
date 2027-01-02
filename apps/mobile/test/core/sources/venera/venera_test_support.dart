@@ -84,7 +84,8 @@ bool quickJsAvailable() {
   }
 }
 
-String fixtureSourceCode() => File('test/core/sources/venera/fixtures/fixture_source.js').readAsStringSync();
+String fixtureSourceCode() =>
+    File('test/core/sources/venera/fixtures/fixture_source.js').readAsStringSync().replaceAll('\r\n', '\n');
 
 Matcher throwsVenera(Pattern message) =>
     throwsA(predicate((Object e) => e.toString().contains(message)));

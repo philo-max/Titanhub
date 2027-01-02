@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 
+import '../../sandbox/search_invocation.dart';
 import '../media_source.dart';
 
 class LegadoSearchRule {
@@ -211,6 +212,7 @@ class LegadoRuleRunner {
     final full = _resolveUrl(url, baseUrl: baseUrl);
     final res = await _dio.get<String>(
       full,
+      cancelToken: searchInvocationToken,
       options: Options(
         headers: {
           'User-Agent':

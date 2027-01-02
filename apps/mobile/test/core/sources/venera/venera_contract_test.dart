@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:titanhub/core/sources/venera/venera_host.dart';
+import 'package:titanhub/core/sources/venera/venera_image_proxy.dart';
 
 import 'venera_test_support.dart';
 
@@ -30,6 +34,14 @@ final routes = <FakeRoute>[
         'pages': ['https://img.test/p1.jpg', 'https://img.test/p2.jpg'],
       }))),
 ];
+
+String _fixtureCode() => fixtureSourceCode().replaceAll('\r\n', '\n');
+
+Matcher get _proxiedImage => isA<Uri>()
+    .having((uri) => uri.scheme, 'scheme', 'http')
+    .having((uri) => uri.host, 'host', InternetAddress.loopbackIPv4.address)
+    .having((uri) => uri.port, 'port', greaterThan(0))
+    .having((uri) => uri.path, 'path', matches(r'^/img/[A-Za-z0-9_-]{24}\.jpg$'));
 
 void main() {
   final available = quickJsAvailable();
@@ -75,22 +87,48 @@ void main() {
       expect(chapters.map((c) => c['chapterNo']), [1, 2]);
     });
 
-    test('getImages 拆分 comicId::epId，经 onImageLoad 合并请求头并登记到图片头表', () async {
-      final List<String> images = List<String>.from(await h.source.call('getImages', ['c1::e2']));
-      expect(images, ['https://img.test/p1.jpg', 'https://img.test/p2.jpg']);
-      final headers = h.source.imageHeaders(images.first)!;
-      expect(headers['Referer'], 'https://fixture.test/');
-      expect(headers['X-Ep'], 'e2');
-      expect(headers['User-Agent'], isNotEmpty);
-      expect(h.adapter.requests.single.uri.path, '/ep/c1/e2');
+    test('getImages 拆分章节 ID，按顺序代理原图并发送 onImageLoad 合并的请求头', () async {
+      final subject = SourceHarness.create([
+        ...routes,
+        route('/p1.jpg', (_, __) => FakeReply.text('first image')),
+        route('/p2.jpg', (_, __) => FakeReply.text('second image')),
+      ]);
+      addTearDown(subject.dispose);
+      addTearDown(VeneraImageProxy.instance.dispose);
+      final client = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(() => client.close(force: true));
+
+      final List images = await subject.source.call('getImages', ['c1::e2']);
+      expect(images, hasLength(2));
+      expect(images.toSet(), hasLength(2));
+      expect(subject.adapter.requests.single.uri.path, '/ep/c1/e2');
+      for (final (index, url) in images.cast<String>().indexed) {
+        final proxyUri = Uri.parse(url);
+        expect(proxyUri, _proxiedImage);
+        final response = await (await client.getUrl(proxyUri)).close();
+        expect(response.statusCode, HttpStatus.ok);
+        expect(await utf8.decoder.bind(response).join(), ['first image', 'second image'][index]);
+        final request = subject.adapter.requests.last;
+        final originalUrl = 'https://img.test/p${index + 1}.jpg';
+        expect(request.uri.toString(), originalUrl);
+        final headers = subject.source.imageHeaders(originalUrl)!;
+        expect(headers['Referer'], 'https://fixture.test/');
+        expect(headers['X-Ep'], 'e2');
+        expect(headers['User-Agent'], isNotEmpty);
+        final sent = request.headers.map((key, value) => MapEntry(key.toLowerCase(), value));
+        expect(sent, containsPair('referer', 'https://fixture.test/'));
+        expect(sent, containsPair('x-ep', 'e2'));
+        expect(sent['user-agent'], headers['User-Agent']);
+      }
+      expect(subject.adapter.requests, hasLength(3));
     });
 
     test('未知方法明确报错', () async {
-      expect(h.source.call('getContent', ['x']), throwsVenera('不支持方法'));
+      await expectLater(h.source.call('getContent', ['x']), throwsVenera('不支持方法'));
     });
 
     test('无章节来源映射为单话，loadEp 的 ep 为 null', () async {
-      final code = fixtureSourceCode()
+      final code = _fixtureCode()
           .replaceAll('chapters: chapters,', '')
           .replaceAll('return { images: JSON.parse(res.body).pages }', 'return { images: [String(epId === null ? "null-ep" : epId)] }');
       final solo = SourceHarness.create(routes, code: code);
@@ -103,7 +141,7 @@ void main() {
     });
 
     test('分组章节展开并带 groupId/groupName', () async {
-      final code = fixtureSourceCode().replaceAll(
+      final code = _fixtureCode().replaceAll(
         'chapters: chapters,',
         'chapters: { "上卷": { a1: "上1", a2: "上2" }, "下卷": { b1: "下1" } },',
       );
@@ -116,7 +154,7 @@ void main() {
     });
 
     test('mixed / multiPageComicList / singlePageWithMultiPart 首页类型', () async {
-      String variant(String body) => fixtureSourceCode().replaceAll(
+      String variant(String body) => _fixtureCode().replaceAll(
             RegExp(r'explore = \[\{[\s\S]*?\n  \}\]\n'),
             'explore = [$body]\n',
           );
@@ -140,7 +178,7 @@ void main() {
       );
       final bad = SourceHarness.create(routes, code: variant('{ title: "x", type: "weird", load: async () => [] }'));
       addTearDown(bad.dispose);
-      expect(bad.source.call('explore', []), throwsVenera('需要宿主能力：首页类型 weird'));
+      await expectLater(bad.source.call('explore', []), throwsVenera('需要宿主能力：首页类型 weird'));
     });
   });
 
@@ -152,6 +190,8 @@ void main() {
       expect(info.settings.firstWhere((s) => s.key == 'domain').value, 'https://fixture.test');
       expect(info.canPasswordLogin, isTrue);
       expect(info.isLogged, isFalse);
+      await h.source.call('search', ['x']);
+      expect(h.adapter.requests.single.uri.host, 'fixture.test');
       await h.source.saveSetting('domain', 'https://mirror.test');
       await h.source.call('search', ['x']);
       expect(h.adapter.requests.last.uri.host, 'mirror.test');
@@ -159,6 +199,11 @@ void main() {
       expect(info.settings.firstWhere((s) => s.key == 'domain').value, 'https://mirror.test');
       final saved = jsonDecode(await h.store.dataFile('venera-fixture_src').readAsString());
       expect(saved['settings']['domain'], 'https://mirror.test');
+      final reopened = SourceHarness.create(routes, sharedDir: h.dir);
+      addTearDown(reopened.dispose);
+      expect((await reopened.source.info()).settings.firstWhere((s) => s.key == 'domain').value, 'https://mirror.test');
+      await reopened.source.call('search', ['x']);
+      expect(reopened.adapter.requests.single.uri.host, 'mirror.test');
     });
 
     test('密码登录成功后记录账号与 Cookie，登出清除', () async {
@@ -216,7 +261,7 @@ void main() {
 
   group('Venera 限制与安全', skip: skip, () {
     test('请求数上限：死循环请求被截断', () async {
-      final code = fixtureSourceCode().replaceAll(
+      final code = _fixtureCode().replaceAll(
         'const res = await Network.get(`\${this.loadSetting("domain")}/search?q=\${encodeURIComponent(keyword)}&page=\${page}`, {})',
         'let res; for (let i = 0; i < 1000; i++) { res = await Network.get("https://fixture.test/search?i=" + i, {}) }',
       );
@@ -227,7 +272,7 @@ void main() {
     });
 
     test('总时限：永不返回的脚本被终止并可重建运行时', () async {
-      final code = fixtureSourceCode().replaceAll(
+      final code = _fixtureCode().replaceAll(
         'const res = await Network.get(`\${this.loadSetting("domain")}/search?q=\${encodeURIComponent(keyword)}&page=\${page}`, {})',
         'await new Promise(() => {}); const res = null',
       );
@@ -238,14 +283,22 @@ void main() {
     });
 
     test('取消：进行中的调用立即以已取消结束', () async {
+      final started = Completer<void>();
+      final reply = Completer<FakeReply>();
       final h = SourceHarness.create([
-        route('/search', (o, b) => FakeReply(utf8.encode('{}'), delay: const Duration(seconds: 5))),
+        route('/search', (o, b) {
+          started.complete();
+          return reply.future;
+        }),
       ]);
+      addTearDown(() => reply.complete(FakeReply.text('{}')));
       addTearDown(h.dispose);
       final pending = h.source.call('search', ['x']);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
+      final cancellation = expectLater(pending, throwsVenera('已取消'));
+      await started.future.timeout(const Duration(seconds: 5));
       await h.source.cancel();
-      await expectLater(pending, throwsVenera('已取消'));
+      await cancellation;
+      expect(reply.isCompleted, isFalse);
     });
 
     test('单个响应超过体积上限被拒绝', () async {
@@ -262,11 +315,11 @@ void main() {
       expect(VeneraHost.isBlockedHost('127.0.0.1'), isTrue);
       expect(VeneraHost.isBlockedHost('169.254.169.254'), isTrue);
       expect(VeneraHost.isBlockedHost('example.com'), isFalse);
-      final code = fixtureSourceCode().replaceAll('this.loadSetting("domain")', '"file://"');
+      final code = _fixtureCode().replaceAll('this.loadSetting("domain")', '"file://"');
       final h = SourceHarness.create(routes, code: code);
       addTearDown(h.dispose);
       await expectLater(h.source.call('search', ['x']), throwsVenera('只允许 http/https'));
-      final probe = SourceHarness.create(routes, code: fixtureSourceCode().replaceAll(
+      final probe = SourceHarness.create(routes, code: _fixtureCode().replaceAll(
         'const json = JSON.parse(res.body)\n      return {\n        comics:',
         'const json = {items: [{id: String(typeof require) + typeof process + typeof std + typeof os, name: "t"}]}\n      return {\n        comics:',
       ));
@@ -277,7 +330,7 @@ void main() {
 
     test('未支持的宿主能力明确抛错而不是静默空结果', () async {
       Future<void> expectUnsupported(String statement, String capability) async {
-        final code = fixtureSourceCode().replaceAll(
+        final code = _fixtureCode().replaceAll(
           'const json = JSON.parse(res.body)\n      return {\n        comics:',
           '$statement\n      const json = JSON.parse(res.body)\n      return {\n        comics:',
         );
@@ -291,17 +344,58 @@ void main() {
       await expectUnsupported('Convert.decryptRsa(new ArrayBuffer(1), "k")', 'Convert.decryptRsa');
       await expectUnsupported('Convert.decodeGbk(new ArrayBuffer(1))', 'Convert.decodeGbk');
       await expectUnsupported('Convert.decryptAesCfb(new ArrayBuffer(16), new ArrayBuffer(16), new ArrayBuffer(16), 16)', 'Convert.decryptAesCfb');
-      await expectUnsupported('compute(() => 1)', 'compute');
     });
 
-    test('图片 modifyImage / onResponse / 带请求体的图片请求明确报错', () async {
+    test('compute 将参数传给回调，并将返回值交还给来源脚本', () async {
+      final code = _fixtureCode().replaceAll(
+        'id: i.id, title: i.name',
+        'id: prefix + ":" + i.id, title: i.name',
+      ).replaceAll(
+        'const json = JSON.parse(res.body)\n      return {\n        comics:',
+        'const json = JSON.parse(res.body)\n'
+        '      const prefix = await compute((arg) => arg.prefix + (arg.count * 2), {prefix: "compute-", count: json.items.length})\n'
+        '      return {\n        comics:',
+      );
+      final h = SourceHarness.create(routes, code: code);
+      addTearDown(h.dispose);
+      final List result = await h.source.call('search', ['x']);
+      expect(result.map((comic) => comic['id']), ['compute-4:c1', 'compute-4:c2']);
+    });
+
+    test('图片 modifyImage 经代理执行并返回变换后的 JPEG', () async {
+      final code = _fixtureCode().replaceAll(
+        'headers: { Referer',
+        'modifyImage: function modifyImage(image) { return Image.empty(image.width + 2, image.height + 1); }, headers: { Referer',
+      );
+      final h = SourceHarness.create([
+        ...routes,
+        route('/p1.jpg', (_, __) => FakeReply(img.encodePng(img.Image(width: 2, height: 2)))),
+      ], code: code);
+      addTearDown(h.dispose);
+      addTearDown(VeneraImageProxy.instance.dispose);
+      final client = HttpClient()..findProxy = (_) => 'DIRECT';
+      addTearDown(() => client.close(force: true));
+
+      final List images = await h.source.call('getImages', ['c1::e2']);
+      expect(images, hasLength(2));
+      final proxyUri = Uri.parse(images.first as String);
+      expect(proxyUri, _proxiedImage);
+      final response = await (await client.getUrl(proxyUri)).close();
+      expect(response.statusCode, HttpStatus.ok);
+      expect(response.headers.contentType?.mimeType, 'image/jpeg');
+      final bytes = await response.fold(BytesBuilder(copy: false), (builder, chunk) => builder..add(chunk));
+      final decoded = img.decodeJpg(bytes.takeBytes())!;
+      expect((decoded.width, decoded.height), (4, 3));
+      expect(h.adapter.requests.last.uri.toString(), 'https://img.test/p1.jpg');
+    });
+
+    test('图片 onResponse / 带请求体 / 非 GET 请求明确报错', () async {
       for (final entry in {
-        'modifyImage: "x"': 'modifyImage',
         'onResponse: (r) => r': 'onResponse',
         'data: "body"': '带请求体',
         'method: "POST"': '非 GET',
       }.entries) {
-        final code = fixtureSourceCode().replaceAll('headers: { Referer', '${entry.key}, headers: { Referer');
+        final code = _fixtureCode().replaceAll('headers: { Referer', '${entry.key}, headers: { Referer');
         final h = SourceHarness.create(routes, code: code);
         addTearDown(h.dispose);
         await expectLater(h.source.call('getImages', ['c1::e2']), throwsVenera(entry.value));

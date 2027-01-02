@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:titanhub/core/sources/venera/venera_image_proxy.dart';
 
+import 'venera_test_support.dart';
+
 void main() {
   test('VeneraImageRegistry swaps image halves via empty/copyRange/fillImageAt', () {
     final src = img.Image(width: 2, height: 4, numChannels: 4);
@@ -88,19 +90,17 @@ void main() {
   });
 
   test('VeneraImageProxy serves modified image bytes and caches subsequent requests', () async {
-    final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => upstream.close(force: true));
     var upstreamHits = 0;
-    upstream.listen((req) async {
-      upstreamHits++;
-      req.response
-        ..statusCode = HttpStatus.ok
-        ..add(Uint8List.fromList([1, 2, 3]));
-      await req.response.close();
-    });
+    final adapter = FakeAdapter([
+      route('/p1.jpg', (_, __) {
+        upstreamHits++;
+        return FakeReply(Uint8List.fromList([1, 2, 3]));
+      }),
+    ]);
 
     var modifierCalls = 0;
     final proxy = VeneraImageProxy(
+      dio: fakeDio(adapter),
       modifier: (raw, script) async {
         modifierCalls++;
         expect(raw, [1, 2, 3]);
@@ -111,13 +111,13 @@ void main() {
     addTearDown(proxy.dispose);
 
     final proxyUrl = await proxy.register(
-      url: 'http://127.0.0.1:${upstream.port}/p1.jpg',
+      url: 'https://img.test/p1.jpg',
       headers: const {'Referer': 'https://example.test/'},
       modifyImageScript: 'function modifyImage(img){return img;}',
     );
 
-    final client = HttpClient();
-    addTearDown(client.close);
+    final client = HttpClient()..findProxy = (_) => 'DIRECT';
+    addTearDown(() => client.close(force: true));
 
     final r1 = await (await client.getUrl(Uri.parse(proxyUrl))).close();
     final b1 = await r1.fold<List<int>>([], (a, b) => a..addAll(b));
@@ -130,5 +130,7 @@ void main() {
     expect(b2, [9, 8, 7]);
     expect(upstreamHits, 1);
     expect(modifierCalls, 1);
+    expect(adapter.requests.single.uri.toString(), 'https://img.test/p1.jpg');
+    expect(adapter.requests.single.headers['Referer'], 'https://example.test/');
   });
 }

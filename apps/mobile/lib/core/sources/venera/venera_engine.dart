@@ -117,6 +117,7 @@ class VeneraEngine {
     try {
       final result = _runtime.evaluate(script);
       if (result.isError) throw VeneraException(_shorten(result.stringResult));
+      if (!_disposed && !_broken) _runtime.executePendingJob();
     } catch (error) {
       _breakPending(error);
     }
@@ -160,16 +161,25 @@ class VeneraEngine {
     });
   }
 
-  Future<Object?> call(String method, [List<Object?> args = const []]) {
+  Future<Object?> call(String method, [List<Object?> args = const [], CancelToken? cancelToken]) {
     if (!veneraBridgeMethods.contains(method)) {
       return Future.error(VeneraException('非法来源方法：$method'));
     }
     final completer = Completer<Object?>();
     _queue = _queue.catchError((_) {}).then((_) async {
+      var active = false;
       try {
+        final cancelled = cancelToken?.cancelError;
+        if (cancelled != null) throw cancelled;
+        active = true;
+        cancelToken?.whenCancel.then((_) {
+          if (active) cancel();
+        });
         completer.complete(await _run(method, args));
       } catch (error) {
         completer.completeError(error);
+      } finally {
+        active = false;
       }
     });
     return completer.future;

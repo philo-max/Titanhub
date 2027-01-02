@@ -6,6 +6,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 
+import '../../sandbox/search_invocation.dart';
 import 'kazumi_api.dart';
 import 'kazumi_rule.dart';
 
@@ -402,16 +403,40 @@ class KazumiSource {
     Object? body,
   }) async {
     final watch = Stopwatch()..start();
+    final cancelToken = searchInvocationToken;
     for (var attempt = 0;; attempt++) {
       _ensureActive();
+      if (cancelToken?.isCancelled == true) {
+        throw cancelToken!.cancelError!;
+      }
       try {
         return await _sendOnce(url, method: method, headers: headers, body: body, watch: watch);
       } on _RetryableFailure catch (failure) {
         if (attempt >= retryDelays.length) {
           throw KazumiSourceException(failure.describe(attempt, _seconds(watch)));
         }
-        await Future<void>.delayed(retryDelays[attempt]);
+        await _waitForRetry(retryDelays[attempt], cancelToken);
       }
+    }
+  }
+
+  Future<void> _waitForRetry(Duration delay, CancelToken? cancelToken) async {
+    if (cancelToken == null) {
+      await Future<void>.delayed(delay);
+      return;
+    }
+    if (cancelToken.isCancelled) throw cancelToken.cancelError!;
+    final done = Completer<void>();
+    final timer = Timer(delay, () {
+      if (!done.isCompleted) done.complete();
+    });
+    cancelToken.whenCancel.then((error) {
+      if (!done.isCompleted) done.completeError(error);
+    });
+    try {
+      await done.future;
+    } finally {
+      timer.cancel();
     }
   }
 
@@ -426,11 +451,16 @@ class KazumiSource {
     Map<String, String>? headers,
     Object? body,
   }) async {
+    final cancelToken = searchInvocationToken;
+    if (cancelToken?.isCancelled == true) {
+      throw cancelToken!.cancelError!;
+    }
     final Response<List<int>> response;
     try {
       response = await _dio.request<List<int>>(
         url,
         data: body,
+        cancelToken: cancelToken,
         options: Options(
           method: method,
           responseType: ResponseType.bytes,
@@ -441,6 +471,7 @@ class KazumiSource {
       );
     } on DioException catch (error) {
       final type = error.type;
+      if (type == DioExceptionType.cancel) rethrow;
       final host = Uri.tryParse(url)?.host ?? url;
       String? phase;
       if (type == DioExceptionType.connectionTimeout) phase = '连接超时';

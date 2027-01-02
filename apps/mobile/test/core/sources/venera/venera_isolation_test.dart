@@ -76,9 +76,10 @@ void main() {
 
   // Deliberately offline fixture. Worker watchdog must keep the main isolate
   // responsive even when an untrusted source constructor executes forever.
-  final nativeAvailable = quickJsAvailable();
+  final requireRunaway = Platform.environment['TITANHUB_REQUIRE_NATIVE_RUNAWAY'] == '1';
   test('bounded worker rejects synchronous runaway without blocking UI isolate',
-      skip: !nativeAvailable || !(Platform.isAndroid || Platform.isLinux), () async {
+      skip: !requireRunaway && (!(Platform.isAndroid || Platform.isLinux) || !quickJsAvailable()), () async {
+    expect(Platform.isAndroid || Platform.isLinux, isTrue);
     var ticks = 0;
     final timer = Timer.periodic(const Duration(milliseconds: 20), (_) => ticks++);
     addTearDown(timer.cancel);
@@ -88,7 +89,8 @@ void main() {
     expect(bad, contains('while (true)'));
     await expectLater(VeneraSession.create(code: bad, data: {}, cookies: VeneraCookieJar(),
       persist: (_, __) async {}, limits: const VeneraLimits(callTimeout: Duration(seconds: 5)),
-      runtimeFactory: createVeneraRuntime, networkPolicy: VeneraNetworkPolicy(), sourceId: 'fixture-runaway'), throwsA(anything));
+      runtimeFactory: createVeneraRuntime, networkPolicy: VeneraNetworkPolicy(), sourceId: 'fixture-runaway'),
+      throwsVenera('来源同步脚本执行超时'));
     expect(ticks, greaterThan(2));
   }, timeout: const Timeout(Duration(seconds: 12)));
 }
